@@ -1,0 +1,23 @@
+idf_component_register(
+    SRCS
+        "app_main.c"
+        "display.c"
+        "network.c"
+        "settings.c"
+        "storage.c"
+        "webdav.c"
+    INCLUDE_DIRS "."
+    PRIV_REQUIRES
+        driver
+        esp_event
+        esp_http_server
+        esp_lcd
+        esp_netif
+        esp_partition
+        esp_wifi
+        fatfs
+        mdns
+        nvs_flash
+        sdmmc
+        wear_levelling
+)

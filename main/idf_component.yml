@@ -1,0 +1,4 @@
+dependencies:
+  espressif/esp_tinyusb: "^1.4.2"
+  espressif/mdns: "^1.4.0"
+  idf: "^5.3"

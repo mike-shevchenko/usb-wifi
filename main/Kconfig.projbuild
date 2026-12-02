@@ -1,0 +1,25 @@
+menu "USB Wi-Fi Drive"
+
+    config USB_WIFI_AP_SSID
+        string "Configuration AP SSID"
+        default "ESP32-USB-WiFi"
+        help
+            SSID used during initial setup and when the configured station is unavailable.
+
+    config USB_WIFI_AP_PASSWORD
+        string "Configuration AP password"
+        default "usbwifi123"
+        help
+            WPA2 password for the configuration AP. Use at least eight characters.
+
+    config USB_WIFI_AP_CHANNEL
+        int "Configuration AP channel"
+        range 1 13
+        default 1
+
+    config USB_WIFI_SD_FREQUENCY_KHZ
+        int "SDMMC clock in kHz"
+        range 400 40000
+        default 20000
+
+endmenu

@@ -1,0 +1,142 @@
+# ESP32-S3 USB Wi-Fi Drive
+
+Firmware for the Waveshare ESP32-S3-LCD-1.47 board. It presents an internal-flash or microSD FAT volume as a standard USB mass-storage device and provides WebDAV file access over Wi-Fi. It is intended for computers, Gotek floppy emulators, and remote file-update automation.
+
+The USB implementation is derived from [Espressif's TinyUSB mass-storage example](https://github.com/espressif/esp-idf/tree/v5.3/examples/peripherals/usb/device/tusb_msc). Board pins and display selection follow the [Waveshare board documentation](https://www.waveshare.com/wiki/ESP32-S3-LCD-1.47). The display is the onboard 172x320 ST7789 LCD.
+
+## Design
+
+The same FAT volume must never be modified by the USB host and ESP32 at the same time. The firmware therefore has two persistent storage modes:
+
+- **WebDAV mode**: the ESP32 mounts the volume, USB mass storage is disconnected, and Windows/Linux can read and write files over the network.
+- **USB mode**: the USB host owns the volume, WebDAV file operations return HTTP 503, and a computer or Gotek sees a normal 512-byte-sector USB drive.
+
+Wi-Fi, the configuration page, status, and remote control remain available in both modes. Mode changes use a short restart, which gives the USB host a clean detach/attach sequence and prevents shared FAT state. No physical interaction is needed after the initial flash and Wi-Fi setup.
+
+Storage options:
+
+- Internal flash: approximately 13 MB before wear-leveling and FAT overhead, automatically formatted as FAT16 on first use only if no valid filesystem exists.
+- microSD: selected automatically when present, or explicitly through the configuration page. SDMMC uses the board's 4-wire interface. Existing SD media is never formatted automatically.
+- FAT16 or FAT32: selectable for an explicitly confirmed format. Automatic selection uses FAT16 for internal flash and FAT32 for microSD. FAT32 needs enough capacity; use FAT16 for the small internal volume.
+- Both filesystems use 512-byte logical sectors, two FAT copies, long filenames, and a superfloppy layout without an MBR partition.
+
+[FlashFloppy officially requires FAT32](https://github.com/keirf/flashfloppy/wiki/Initial-Setup), so FAT32 microSD is the recommended Gotek configuration. FAT16 is available for other Gotek firmware and retro devices that support it.
+
+## Build and flash
+
+Requirements: ESP-IDF 5.3, its ESP32-S3 toolchain, and the Waveshare ESP32-S3-LCD-1.47 with 16 MB flash. The component manager downloads Espressif's `esp_tinyusb` dependency during the first build.
+
+On Windows, use the ESP-IDF 5.3 Command Prompt because ESP-IDF's Windows environment does not support MSYS directly:
+
+```bat
+cd /d C:\github\public\usb-wifi
+idf.py set-target esp32s3
+idf.py build
+idf.py -p COM5 flash
+```
+
+Replace `COM5` with the device's bootloader port. If automatic entry into the bootloader fails, hold BOOT, press and release RESET, then release BOOT and retry. Do not run the serial monitor as a USB CDC console: the running firmware uses USB exclusively for mass storage.
+
+On Linux:
+
+```bash
+. "$HOME/esp/esp-idf/export.sh"
+cd /path/to/usb-wifi/
+idf.py set-target esp32s3
+idf.py build
+idf.py -p /dev/ttyACM0 flash
+```
+
+The application partition is 3 MB and the remaining internal storage partition is `0xCF0000` bytes. Do not use a partition table for a different flash size without adjusting `partitions.csv`.
+
+## Initial Wi-Fi setup
+
+1. Power the device. With no saved station credentials, or after a long BOOT press, it starts the WPA2-protected AP `ESP32-USB-WiFi` with password `usbwifi123`.
+2. Connect the computer to that AP and open `http://192.168.4.1/__config`.
+3. Enter the common Wi-Fi SSID and password, select the storage medium, and save.
+4. Click **Restart now** on the confirmation page. No RESET press is required.
+5. The device joins the common network, so the computer can keep using its normal Wi-Fi internet connection. The display and `http://usb-wifi.local/__control` show the assigned IP address. mDNS availability depends on the host and network; the numeric address is the reliable option.
+
+If station connection fails repeatedly, the device opens the setup AP while continuing to retry the saved station. The AP credentials can be changed at build time under `idf.py menuconfig` in **USB Wi-Fi Drive**. Station credentials are stored in NVS, not in the source tree.
+
+The second physical button is RESET. A short BOOT press switches between USB and WebDAV modes; holding BOOT for three seconds restarts into setup AP mode. All of these operations also have remote equivalents.
+
+## Windows Explorer
+
+In WebDAV mode, use one of these forms in Explorer's address bar or **Map network drive**:
+
+```text
+http://192.168.1.50/
+\\192.168.1.50\DavWWWRoot
+http://usb-wifi.local/
+```
+
+Replace the example address with the displayed address. The Windows WebClient service must be available, as it is for any native Windows WebDAV folder. No custom driver or host script is used.
+
+If the guest subnet overlaps a VPN route, add a nonpersistent host route through Keenetic. For the configured example, this PC is `192.168.1.35`, Keenetic is `192.168.1.1`, and the drive is `10.1.30.125`:
+
+```bat
+route add 10.1.30.125 mask 255.255.255.255 192.168.1.1 metric 1
+```
+
+Run this from an elevated Windows command prompt. It affects only the drive address and disappears after reboot. Remove it immediately with `route delete 10.1.30.125` if needed.
+
+## Linux
+
+GNOME/GVFS and compatible file managers accept:
+
+```text
+dav://192.168.1.50/
+```
+
+From an MSYS2, Linux, or similar shell:
+
+```bash
+gio mount "dav://192.168.1.50/"
+curl -X PROPFIND -H "Depth: 1" "http://192.168.1.50/"
+curl -T DSKA0000.IMG "http://192.168.1.50/DSKA0000.IMG"
+curl "http://192.168.1.50/DSKA0000.IMG" -o downloaded.img
+```
+
+`davfs2` can also mount the same HTTP URL. Nested directories, file upload/download, create-directory, delete, rename/move, file copy, and basic lock requests are supported. Recursive directory copy/delete is left to the client.
+
+## Remote updates and logical USB re-plugging
+
+Status is JSON:
+
+```bash
+curl "http://192.168.1.50/__control"
+```
+
+Control requests use a form-encoded `action` field:
+
+```bash
+# Disconnect USB and give the filesystem to WebDAV.
+curl -d action=network "http://192.168.1.50/__control"
+
+# Upload or modify disk images after the device reconnects.
+curl -T DSKA0000.IMG "http://192.168.1.50/DSKA0000.IMG"
+
+# Detach WebDAV and enumerate as a new USB drive on the Gotek or PC.
+curl -d action=usb "http://192.168.1.50/__control"
+
+# Re-enumerate USB without changing the persistent USB mode.
+curl -d action=replug "http://192.168.1.50/__control"
+
+# Restart without changing mode, for example after saving Wi-Fi settings.
+curl -d action=restart "http://192.168.1.50/__control"
+```
+
+A successful control change returns HTTP 202 and restarts one second later. Automation should poll `__control` until the new mode and IP address are available. A typical AI workflow is `network`, wait, upload and verify files, `usb`, wait, then use the Gotek. Switching away from USB while a host is actively writing can corrupt the FAT volume; issue `network` only when the Gotek or computer is idle, and eject a computer volume first when possible.
+
+## Formatting
+
+Open `/__config`, select the medium and FAT type, enable **Format during restart**, type `ERASE`, save, and restart remotely. The request remains pending across restarts until formatting and mounting succeed. Formatting destroys all data on the selected medium. Changing the FAT selection alone does not reformat an existing valid volume.
+
+If storage initialization fails, Wi-Fi configuration and remote control still start. WebDAV returns the storage error, allowing recovery without USB access.
+
+## Security and limitations
+
+The server uses plain HTTP without application authentication. Use a trusted LAN and change the default setup-AP password before deploying it. Anyone able to reach the device can modify files, request formatting through the confirmation field, and switch USB modes. NVS credentials are not encrypted by this application.
+
+The ESP32-S3 USB peripheral is full-speed, not high-speed. Internal-flash writes are slow and consume flash erase cycles despite wear leveling; use microSD for frequent or large updates. The Espressif development USB VID/PID is suitable for this prototype, not for a commercial product. Firmware updates are still flashed through the bootloader; the remote update API updates drive contents, not the running firmware.

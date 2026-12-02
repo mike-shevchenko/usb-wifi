@@ -1,0 +1,16 @@
+#pragma once
+
+#include <stdint.h>
+
+#include "esp_err.h"
+
+#define DISPLAY_COLOR_WHITE 0xFFFF
+#define DISPLAY_COLOR_GREEN 0x07E0
+#define DISPLAY_COLOR_YELLOW 0xFFE0
+#define DISPLAY_COLOR_RED 0xF800
+#define DISPLAY_COLOR_CYAN 0x07FF
+
+esp_err_t display_init(void);
+void display_clear(void);
+void display_write_line(int line, const char *text, uint16_t color);
+void display_present(void);
