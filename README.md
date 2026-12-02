@@ -20,7 +20,7 @@ Storage options:
 - FAT16 or FAT32: selectable for an explicitly confirmed format. Automatic selection uses FAT16 for internal flash and FAT32 for microSD. FAT32 needs enough capacity; use FAT16 for the small internal volume.
 - Both filesystems use 512-byte logical sectors, two FAT copies, long filenames, and a superfloppy layout without an MBR partition.
 
-[FlashFloppy officially requires FAT32](https://github.com/keirf/flashfloppy/wiki/Initial-Setup), so FAT32 microSD is the recommended Gotek configuration. FAT16 is available for other Gotek firmware and retro devices that support it.
+[FlashFloppy's setup guide specifies FAT32](https://github.com/keirf/flashfloppy/wiki/Initial-Setup) for conventional USB sticks, but the Gotek used during development successfully loaded an HFE image from this firmware's internal FAT16 volume. FAT16 is therefore valid for compatible Gotek setups; FAT32 microSD remains the recommended choice for the widest compatibility.
 
 ## Build and flash
 
