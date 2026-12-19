@@ -13,6 +13,10 @@ The same FAT volume must never be modified by the USB host and ESP32 at the same
 
 Wi-Fi, the configuration page, status, and remote control remain available in both modes. Mode changes use a short restart, which gives the USB host a clean detach/attach sequence and prevents shared FAT state. No physical interaction is needed after the initial flash and Wi-Fi setup.
 
+Wear-leveling reads and writes are split at 4 KB virtual-page boundaries because adjacent logical pages are not necessarily contiguous in physical flash. This also fixes the unaligned cross-page handling missing from the ESP-IDF 5.3 implementation. Internal-flash USB writes use a bounded 2 MB PSRAM FIFO of 4096 owned sectors. Reads return the newest queued sector when present, while other reads retain medium consistency through a lock shared with the flusher. Only consecutive writes to the same LBA coalesce, preserving strict FIFO order. Flushing starts after one second of host inactivity; cache sync, eject, application mount, mode change, and re-plug force a drain. A full queue applies bounded backpressure, and medium failures are reported on a subsequent command. If PSRAM initialization fails, the firmware falls back to synchronous writes with direct error reporting.
+
+The `metrics` object in `__control` contains cumulative `[count, max_us, total_us]` arrays for `usb_read`, `usb_write`, `fat_read`, `fat_write`, `fat_lock`, `wl_read`, `wl_write`, and `wl_erase`. They measure callback or lock duration since application start and allow READ10/WRITE10, FatFS, lock, and wear-leveling latency to be compared without a serial console. The `write_queue` array contains `[count, high_water, flushed, errors, last_error]`.
+
 Storage options:
 
 - Internal flash: approximately 13 MB before wear-leveling and FAT overhead, automatically formatted as FAT16 on first use only if no valid filesystem exists.
@@ -155,6 +159,16 @@ Firmware updates are accepted only in network mode so that OTA flash writes cann
 Open `/__config`, select the medium and FAT type, enable **Format during restart**, type `ERASE`, save, and restart remotely. The request remains pending across restarts until formatting and mounting succeed. Formatting destroys all data on the selected medium. Changing the FAT selection alone does not reformat an existing valid volume.
 
 If storage initialization fails, Wi-Fi configuration and remote control still start. WebDAV returns the storage error, allowing recovery without USB access.
+
+## Hardware validation
+
+The Waveshare board with internal FAT16 storage passed 12 WebDAV upload/readback iterations of 2 MB each, totaling 25,165,824 verified bytes. The previous unaligned WL path failed on the second iteration with erased 512-byte sectors; the corrected path completed the same deterministic sequence without differences.
+
+Native Windows USB testing passed four write/re-plug/readback cycles of 2 MB each, totaling 8,388,608 verified bytes. With a 512-byte MSC buffer, each 2 MB write took about 141 seconds and maximum WRITE10 latency was 599 ms. With the 8 KB buffer, the same writes took about 29 seconds and maximum WRITE10 latency was 169 ms. All optimized cycles passed readback comparison.
+
+OTA was verified in both directions: `ota_0` to `ota_1` and back to `ota_0`. Both updates restarted remotely, rejoined the network, preserved the FAT volume, and reported the expected running slot and firmware version.
+
+Firmware 0.3.0 passed the AT32F435 Gotek/Agat self-copy workload that previously failed. All 35 tracks and 560 sectors decoded, the resulting DSK matched the known-good reference with SHA-256 `995c559bd76e17512019a38d90e2c3ca2c2a78d6c03fa22c5f87ad977d0e6c41`, and FFLOG contained no RDATA underrun. Maximum WRITE10 callback time fell from 110155 us to 180 us. The write queue reached 4038 entries without overflow, drained fully before readback, and reported no errors.
 
 ## Security and limitations
 

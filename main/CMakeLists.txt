@@ -7,6 +7,7 @@ idf_component_register(
         "settings.c"
         "storage.c"
         "webdav.c"
+        "write_queue.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES
         app_update
@@ -16,10 +17,27 @@ idf_component_register(
         esp_lcd
         esp_netif
         esp_partition
+        esp_timer
         esp_wifi
         fatfs
         mdns
         nvs_flash
         sdmmc
         wear_levelling
+)
+
+target_link_libraries(${COMPONENT_LIB} INTERFACE
+    "-Wl,--wrap=wl_read"
+    "-Wl,--wrap=wl_write"
+    "-Wl,--wrap=wl_erase_range"
+    "-Wl,--wrap=f_read"
+    "-Wl,--wrap=f_write"
+    "-Wl,--wrap=ff_mutex_take"
+    "-Wl,--wrap=tud_msc_read10_cb"
+    "-Wl,--wrap=tud_msc_write10_cb"
+    "-Wl,--wrap=tinyusb_msc_storage_mount"
+    "-Wl,--wrap=tinyusb_msc_storage_unmount"
+    "-Wl,--wrap=tud_msc_test_unit_ready_cb"
+    "-Wl,--wrap=tud_msc_start_stop_cb"
+    "-Wl,--wrap=tud_msc_scsi_cb"
 )

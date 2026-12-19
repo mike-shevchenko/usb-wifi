@@ -296,7 +296,9 @@ static esp_err_t handle_control_get(httpd_req_t *request)
 {
     char address[16];
     network_ip_address(address, sizeof(address));
-    char response[1024];
+    char response[2048];
+    storage_metrics_t metrics;
+    storage_get_metrics(&metrics);
     ota_status_t ota_status;
     ota_get_status(&ota_status);
     snprintf(response, sizeof(response),
@@ -304,7 +306,17 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         "\"filesystem\":\"%s\",\"capacity\":%" PRIu64 ",\"free\":%" PRIu64 "},"
         "\"network\":{\"state\":\"%s\",\"ip\":\"%s\",\"station_connected\":%s,"
         "\"ap_active\":%s,\"disconnect_reason\":%d},\"restart_pending\":%s,"
-        "\"replug_pending\":%s,\"firmware\":{\"version\":\"%s\",\"running\":\"%s\","
+        "\"replug_pending\":%s,\"metrics\":{"
+        "\"usb_read\":[%" PRIu32 ",%" PRIu32 ",%llu],"
+        "\"usb_write\":[%" PRIu32 ",%" PRIu32 ",%llu],"
+        "\"fat_read\":[%" PRIu32 ",%" PRIu32 ",%llu],"
+        "\"fat_write\":[%" PRIu32 ",%" PRIu32 ",%llu],"
+        "\"fat_lock\":[%" PRIu32 ",%" PRIu32 ",%llu],"
+        "\"wl_read\":[%" PRIu32 ",%" PRIu32 ",%llu],"
+        "\"wl_write\":[%" PRIu32 ",%" PRIu32 ",%llu],"
+        "\"wl_erase\":[%" PRIu32 ",%" PRIu32 ",%llu],"
+        "\"write_queue\":[%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 "]},"
+        "\"firmware\":{\"version\":\"%s\",\"running\":\"%s\","
         "\"update_pending\":%s,\"restart_pending\":%s,\"received\":%u,"
         "\"total\":%u,\"target\":\"%s\",\"error\":\"%s\"}}\n",
         s_settings.run_mode == SETTINGS_RUN_USB ? "usb" : "network",
@@ -314,6 +326,24 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         network_ap_active() ? "true" : "false", s_disconnect_reason,
         s_restart_pending || ota_status.restart_pending ? "true" : "false",
         s_replug_pending ? "true" : "false",
+        metrics.usb_read.count, metrics.usb_read.max_us,
+        (unsigned long long)metrics.usb_read.total_us,
+        metrics.usb_write.count, metrics.usb_write.max_us,
+        (unsigned long long)metrics.usb_write.total_us,
+        metrics.fat_read.count, metrics.fat_read.max_us,
+        (unsigned long long)metrics.fat_read.total_us,
+        metrics.fat_write.count, metrics.fat_write.max_us,
+        (unsigned long long)metrics.fat_write.total_us,
+        metrics.fat_lock.count, metrics.fat_lock.max_us,
+        (unsigned long long)metrics.fat_lock.total_us,
+        metrics.wl_read.count, metrics.wl_read.max_us,
+        (unsigned long long)metrics.wl_read.total_us,
+        metrics.wl_write.count, metrics.wl_write.max_us,
+        (unsigned long long)metrics.wl_write.total_us,
+        metrics.wl_erase.count, metrics.wl_erase.max_us,
+        (unsigned long long)metrics.wl_erase.total_us,
+        metrics.queue_count, metrics.queue_high_water, metrics.queue_flushed,
+        metrics.queue_errors, metrics.queue_last_error,
         ota_status.version, ota_status.running, ota_status.pending ? "true" : "false",
         ota_status.restart_pending ? "true" : "false", (unsigned)ota_status.received,
         (unsigned)ota_status.total, ota_status.target, ota_status.error);
@@ -375,11 +405,18 @@ static esp_err_t handle_control_post(httpd_req_t *request)
     } else if (strcmp(action, "restart") != 0) {
         return send_text(request, "400 Bad Request", "text/plain", "Unknown action");
     }
-    esp_err_t err = ESP_OK;
+    storage_pause_writes();
+    esp_err_t err = storage_flush();
+    if (err != ESP_OK) {
+        storage_resume_writes();
+        return send_text(request, "500 Internal Server Error", "text/plain",
+            "Cannot flush USB writes");
+    }
     if (mode != s_settings.run_mode) {
         err = settings_set_run_mode(mode);
     }
     if (err != ESP_OK) {
+        storage_resume_writes();
         return send_text(request, "500 Internal Server Error", "text/plain",
             "Cannot save mode");
     }
@@ -388,6 +425,7 @@ static esp_err_t handle_control_post(httpd_req_t *request)
     BaseType_t created = xTaskCreate(restart_task, "restart", 2048, NULL, 5, NULL);
     if (created != pdPASS) {
         s_restart_pending = false;
+        storage_resume_writes();
         return send_text(request, "500 Internal Server Error", "text/plain", "Cannot restart");
     }
     return send_text(request, "202 Accepted", "application/json",

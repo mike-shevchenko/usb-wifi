@@ -17,13 +17,16 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_partition.h"
+#include "esp_timer.h"
 #include "ff.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "sdmmc_cmd.h"
+#include "spi_flash_mmap.h"
 #include "tinyusb.h"
 #include "tusb_msc_storage.h"
 #include "wear_levelling.h"
+#include "write_queue.h"
 
 #define SD_PIN_CLK 14
 #define SD_PIN_CMD 15
@@ -40,11 +43,14 @@ static sdmmc_card_t *s_card;
 static bool s_is_sd;
 static bool s_ready;
 static bool s_usb_exposed;
+static bool s_write_queue;
 static uint8_t s_fat_type;
 static uint64_t s_free_bytes;
 static bool s_free_valid;
 static char s_serial[13];
 static char s_error[160];
+static portMUX_TYPE s_metrics_lock = portMUX_INITIALIZER_UNLOCKED;
+static storage_metrics_t s_metrics;
 
 static tusb_desc_device_t s_device_descriptor = {
     .bLength = sizeof(tusb_desc_device_t),
@@ -78,6 +84,236 @@ static char const *s_string_descriptors[] = {
 static void set_error(const char *message)
 {
     strlcpy(s_error, message, sizeof(s_error));
+}
+
+static void record_metric(storage_io_metric_t *metric, int64_t started)
+{
+    uint32_t elapsed = (uint32_t)(esp_timer_get_time() - started);
+    portENTER_CRITICAL(&s_metrics_lock);
+    ++metric->count;
+    metric->total_us += elapsed;
+    if (elapsed > metric->max_us) {
+        metric->max_us = elapsed;
+    }
+    portEXIT_CRITICAL(&s_metrics_lock);
+}
+
+esp_err_t __real_wl_read(wl_handle_t handle, size_t src_addr, void *dest, size_t size);
+esp_err_t __real_wl_write(wl_handle_t handle, size_t dest_addr, const void *src, size_t size);
+esp_err_t __real_wl_erase_range(wl_handle_t handle, size_t start_addr, size_t size);
+
+// Wear leveling maps each 4 KB page independently, so a request must not cross a virtual page.
+esp_err_t __wrap_wl_read(wl_handle_t handle, size_t src_addr, void *dest, size_t size)
+{
+    int64_t started = esp_timer_get_time();
+    esp_err_t err = ESP_OK;
+    while (size > 0) {
+        size_t chunk = SPI_FLASH_SEC_SIZE - src_addr % SPI_FLASH_SEC_SIZE;
+        if (chunk > size) {
+            chunk = size;
+        }
+        err = __real_wl_read(handle, src_addr, dest, chunk);
+        if (err != ESP_OK) {
+            break;
+        }
+        src_addr += chunk;
+        dest = (uint8_t *)dest + chunk;
+        size -= chunk;
+    }
+    record_metric(&s_metrics.wl_read, started);
+    return err;
+}
+
+esp_err_t __wrap_wl_write(wl_handle_t handle, size_t dest_addr, const void *src, size_t size)
+{
+    int64_t started = esp_timer_get_time();
+    esp_err_t err = ESP_OK;
+    while (size > 0) {
+        size_t chunk = SPI_FLASH_SEC_SIZE - dest_addr % SPI_FLASH_SEC_SIZE;
+        if (chunk > size) {
+            chunk = size;
+        }
+        err = __real_wl_write(handle, dest_addr, src, chunk);
+        if (err != ESP_OK) {
+            break;
+        }
+        dest_addr += chunk;
+        src = (const uint8_t *)src + chunk;
+        size -= chunk;
+    }
+    record_metric(&s_metrics.wl_write, started);
+    return err;
+}
+
+esp_err_t __wrap_wl_erase_range(wl_handle_t handle, size_t start_addr, size_t size)
+{
+    int64_t started = esp_timer_get_time();
+    esp_err_t err = __real_wl_erase_range(handle, start_addr, size);
+    record_metric(&s_metrics.wl_erase, started);
+    return err;
+}
+
+FRESULT __real_f_read(FIL *file, void *buffer, UINT size, UINT *read);
+FRESULT __real_f_write(FIL *file, const void *buffer, UINT size, UINT *written);
+int __real_ff_mutex_take(int volume);
+
+FRESULT __wrap_f_read(FIL *file, void *buffer, UINT size, UINT *read)
+{
+    int64_t started = esp_timer_get_time();
+    FRESULT result = __real_f_read(file, buffer, size, read);
+    record_metric(&s_metrics.fat_read, started);
+    return result;
+}
+
+FRESULT __wrap_f_write(FIL *file, const void *buffer, UINT size, UINT *written)
+{
+    int64_t started = esp_timer_get_time();
+    FRESULT result = __real_f_write(file, buffer, size, written);
+    record_metric(&s_metrics.fat_write, started);
+    return result;
+}
+
+int __wrap_ff_mutex_take(int volume)
+{
+    int64_t started = esp_timer_get_time();
+    int result = __real_ff_mutex_take(volume);
+    record_metric(&s_metrics.fat_lock, started);
+    return result;
+}
+
+static esp_err_t usb_read(uint32_t lba, uint32_t offset, void *buffer, uint32_t size)
+{
+    if (!s_ready || !s_usb_exposed || !tinyusb_msc_storage_in_use_by_usb_host()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    uint32_t sector_size = tinyusb_msc_storage_get_sector_size();
+    uint64_t address = (uint64_t)lba * sector_size + offset;
+    uint64_t capacity = (uint64_t)tinyusb_msc_storage_get_sector_count() * sector_size;
+    if (offset >= sector_size || size == 0 || address + size > capacity) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s_is_sd) {
+        if (offset != 0 || size % sector_size != 0) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        return sdmmc_read_sectors(s_card, buffer, lba, size / sector_size);
+    }
+    if (s_write_queue) {
+        if (offset != 0 || size % sector_size != 0) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        return write_queue_read(lba, buffer, size / sector_size);
+    }
+    return wl_read(s_wl_handle, address, buffer, size);
+}
+
+static esp_err_t usb_write(uint32_t lba, uint32_t offset, const void *buffer, uint32_t size)
+{
+    if (!s_ready || !s_usb_exposed || !tinyusb_msc_storage_in_use_by_usb_host()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    uint32_t sector_size = tinyusb_msc_storage_get_sector_size();
+    uint64_t address = (uint64_t)lba * sector_size + offset;
+    uint64_t capacity = (uint64_t)tinyusb_msc_storage_get_sector_count() * sector_size;
+    if (offset != 0 || size == 0 || size % sector_size != 0 || address + size > capacity) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s_is_sd) {
+        return sdmmc_write_sectors(s_card, buffer, lba, size / sector_size);
+    }
+    if (s_write_queue) {
+        return write_queue_write(lba, buffer, size / sector_size);
+    }
+    esp_err_t err = wl_erase_range(s_wl_handle, address, size);
+    if (err == ESP_OK) {
+        err = wl_write(s_wl_handle, address, buffer, size);
+    }
+    return err;
+}
+
+// Report medium and delayed queue failures through SCSI return codes.
+int32_t __wrap_tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
+    void *buffer, uint32_t bufsize)
+{
+    (void)lun;
+    int64_t started = esp_timer_get_time();
+    esp_err_t err = usb_read(lba, offset, buffer, bufsize);
+    record_metric(&s_metrics.usb_read, started);
+    return err == ESP_OK ? (int32_t)bufsize : -1;
+}
+
+int32_t __wrap_tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
+    uint8_t *buffer, uint32_t bufsize)
+{
+    (void)lun;
+    int64_t started = esp_timer_get_time();
+    esp_err_t err = usb_write(lba, offset, buffer, bufsize);
+    record_metric(&s_metrics.usb_write, started);
+    return err == ESP_OK ? (int32_t)bufsize : -1;
+}
+
+esp_err_t __real_tinyusb_msc_storage_mount(const char *base_path);
+esp_err_t __real_tinyusb_msc_storage_unmount(void);
+bool __real_tud_msc_test_unit_ready_cb(uint8_t lun);
+bool __real_tud_msc_start_stop_cb(uint8_t lun, uint8_t power_condition,
+    bool start, bool load_eject);
+int32_t __real_tud_msc_scsi_cb(uint8_t lun, uint8_t const command[16],
+    void *buffer, uint16_t bufsize);
+
+esp_err_t __wrap_tinyusb_msc_storage_mount(const char *base_path)
+{
+    storage_pause_writes();
+    esp_err_t err = storage_flush();
+    if (err != ESP_OK) {
+        storage_resume_writes();
+        return err;
+    }
+    err = __real_tinyusb_msc_storage_mount(base_path);
+    if (err != ESP_OK) {
+        storage_resume_writes();
+    }
+    return err;
+}
+
+esp_err_t __wrap_tinyusb_msc_storage_unmount(void)
+{
+    esp_err_t err = __real_tinyusb_msc_storage_unmount();
+    if (err == ESP_OK) {
+        storage_resume_writes();
+    }
+    return err;
+}
+
+bool __wrap_tud_msc_test_unit_ready_cb(uint8_t lun)
+{
+    if (s_write_queue && write_queue_take_error() != ESP_OK) {
+        return false;
+    }
+    return __real_tud_msc_test_unit_ready_cb(lun);
+}
+
+bool __wrap_tud_msc_start_stop_cb(uint8_t lun, uint8_t power_condition,
+    bool start, bool load_eject)
+{
+    if (load_eject && !start) {
+        storage_pause_writes();
+        if (storage_flush() != ESP_OK) {
+            storage_resume_writes();
+            return false;
+        }
+    } else if (load_eject && start) {
+        storage_resume_writes();
+    }
+    return __real_tud_msc_start_stop_cb(lun, power_condition, start, load_eject);
+}
+
+int32_t __wrap_tud_msc_scsi_cb(uint8_t lun, uint8_t const command[16],
+    void *buffer, uint16_t bufsize)
+{
+    if (command[0] == 0x35) {
+        return storage_flush() == ESP_OK ? 0 : -1;
+    }
+    return __real_tud_msc_scsi_cb(lun, command, buffer, bufsize);
 }
 
 static esp_err_t init_sd(void)
@@ -373,6 +609,15 @@ esp_err_t storage_expose_usb(void)
         return err;
     }
 
+    if (!s_is_sd) {
+        esp_err_t queue_err = write_queue_init(s_wl_handle);
+        s_write_queue = queue_err == ESP_OK;
+        if (queue_err != ESP_OK) {
+            ESP_LOGW(kTag, "PSRAM write queue unavailable: %s; using synchronous writes",
+                esp_err_to_name(queue_err));
+        }
+    }
+
     const tinyusb_config_t config = {
         .device_descriptor = &s_device_descriptor,
         .string_descriptor = s_string_descriptors,
@@ -385,19 +630,47 @@ esp_err_t storage_expose_usb(void)
     return err;
 }
 
+void storage_pause_writes(void)
+{
+    if (s_write_queue) {
+        write_queue_pause();
+    }
+}
+
+void storage_resume_writes(void)
+{
+    if (s_write_queue) {
+        write_queue_resume();
+    }
+}
+
+esp_err_t storage_flush(void)
+{
+    return s_write_queue ? write_queue_flush() : ESP_OK;
+}
+
 esp_err_t storage_replug(void)
 {
     if (!s_ready || !s_usb_exposed) {
         return ESP_ERR_INVALID_STATE;
     }
+    storage_pause_writes();
+    esp_err_t err = storage_flush();
+    if (err != ESP_OK) {
+        storage_resume_writes();
+        return err;
+    }
     if (!tud_disconnect()) {
+        storage_resume_writes();
         return ESP_FAIL;
     }
     ESP_LOGI(kTag, "USB disconnected for logical re-plug");
     vTaskDelay(pdMS_TO_TICKS(1000));
     if (!tud_connect()) {
+        storage_resume_writes();
         return ESP_FAIL;
     }
+    storage_resume_writes();
     ESP_LOGI(kTag, "USB reconnected");
     return ESP_OK;
 }
@@ -455,6 +728,20 @@ uint64_t storage_free_bytes(void)
         s_free_valid = true;
     }
     return s_free_bytes;
+}
+
+void storage_get_metrics(storage_metrics_t *metrics)
+{
+    portENTER_CRITICAL(&s_metrics_lock);
+    *metrics = s_metrics;
+    portEXIT_CRITICAL(&s_metrics_lock);
+    write_queue_stats_t stats;
+    write_queue_get_stats(&stats);
+    metrics->queue_count = stats.count;
+    metrics->queue_high_water = stats.high_water;
+    metrics->queue_flushed = stats.flushed;
+    metrics->queue_errors = stats.errors;
+    metrics->queue_last_error = stats.last_error;
 }
 
 void storage_note_changed(void)
