@@ -301,6 +301,12 @@ static esp_err_t handle_control_get(httpd_req_t *request)
     storage_get_metrics(&metrics);
     ota_status_t ota_status;
     ota_get_status(&ota_status);
+    char usb_idle[16];
+    if (metrics.usb_io_seen) {
+        snprintf(usb_idle, sizeof(usb_idle), "%" PRIu32, metrics.usb_idle_ms);
+    } else {
+        strlcpy(usb_idle, "null", sizeof(usb_idle));
+    }
     snprintf(response, sizeof(response),
         "{\"mode\":\"%s\",\"storage\":{\"ready\":%s,\"media\":\"%s\","
         "\"filesystem\":\"%s\",\"capacity\":%" PRIu64 ",\"free\":%" PRIu64 "},"
@@ -315,7 +321,8 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         "\"wl_read\":[%" PRIu32 ",%" PRIu32 ",%llu],"
         "\"wl_write\":[%" PRIu32 ",%" PRIu32 ",%llu],"
         "\"wl_erase\":[%" PRIu32 ",%" PRIu32 ",%llu],"
-        "\"write_queue\":[%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 "]},"
+        "\"write_queue\":[%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 "],"
+        "\"usb_idle_ms\":%s},"
         "\"firmware\":{\"version\":\"%s\",\"running\":\"%s\","
         "\"update_pending\":%s,\"restart_pending\":%s,\"received\":%u,"
         "\"total\":%u,\"target\":\"%s\",\"error\":\"%s\"}}\n",
@@ -343,7 +350,7 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         metrics.wl_erase.count, metrics.wl_erase.max_us,
         (unsigned long long)metrics.wl_erase.total_us,
         metrics.queue_count, metrics.queue_high_water, metrics.queue_flushed,
-        metrics.queue_errors, metrics.queue_last_error,
+        metrics.queue_errors, metrics.queue_last_error, usb_idle,
         ota_status.version, ota_status.running, ota_status.pending ? "true" : "false",
         ota_status.restart_pending ? "true" : "false", (unsigned)ota_status.received,
         (unsigned)ota_status.total, ota_status.target, ota_status.error);

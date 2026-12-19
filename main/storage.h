@@ -29,6 +29,8 @@ typedef struct {
     uint32_t queue_flushed;
     uint32_t queue_errors;
     uint32_t queue_last_error;
+    uint32_t usb_idle_ms;
+    bool usb_io_seen;
 } storage_metrics_t;
 
 esp_err_t storage_init(const settings_t *settings);

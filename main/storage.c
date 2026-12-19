@@ -51,6 +51,8 @@ static char s_serial[13];
 static char s_error[160];
 static portMUX_TYPE s_metrics_lock = portMUX_INITIALIZER_UNLOCKED;
 static storage_metrics_t s_metrics;
+static uint32_t s_last_usb_io_ms;
+static bool s_usb_io_seen;
 
 static tusb_desc_device_t s_device_descriptor = {
     .bLength = sizeof(tusb_desc_device_t),
@@ -95,6 +97,15 @@ static void record_metric(storage_io_metric_t *metric, int64_t started)
     if (elapsed > metric->max_us) {
         metric->max_us = elapsed;
     }
+    portEXIT_CRITICAL(&s_metrics_lock);
+}
+
+static void note_usb_io(void)
+{
+    uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    portENTER_CRITICAL(&s_metrics_lock);
+    s_last_usb_io_ms = now;
+    s_usb_io_seen = true;
     portEXIT_CRITICAL(&s_metrics_lock);
 }
 
@@ -236,6 +247,7 @@ int32_t __wrap_tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
     void *buffer, uint32_t bufsize)
 {
     (void)lun;
+    note_usb_io();
     int64_t started = esp_timer_get_time();
     esp_err_t err = usb_read(lba, offset, buffer, bufsize);
     record_metric(&s_metrics.usb_read, started);
@@ -246,6 +258,7 @@ int32_t __wrap_tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
     uint8_t *buffer, uint32_t bufsize)
 {
     (void)lun;
+    note_usb_io();
     int64_t started = esp_timer_get_time();
     esp_err_t err = usb_write(lba, offset, buffer, bufsize);
     record_metric(&s_metrics.usb_write, started);
@@ -732,8 +745,11 @@ uint64_t storage_free_bytes(void)
 
 void storage_get_metrics(storage_metrics_t *metrics)
 {
+    uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
     portENTER_CRITICAL(&s_metrics_lock);
     *metrics = s_metrics;
+    metrics->usb_io_seen = s_usb_io_seen;
+    metrics->usb_idle_ms = s_usb_io_seen ? now - s_last_usb_io_ms : 0;
     portEXIT_CRITICAL(&s_metrics_lock);
     write_queue_stats_t stats;
     write_queue_get_stats(&stats);
