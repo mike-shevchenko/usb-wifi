@@ -47,7 +47,7 @@ idf.py build
 idf.py -p /dev/ttyACM0 flash
 ```
 
-The application partition is 3 MB and the remaining internal storage partition is `0xCF0000` bytes. Do not use a partition table for a different flash size without adjusting `partitions.csv`.
+The flash map contains two 1.5 MB OTA application slots and an 8 KB OTA selection partition. The internal storage partition remains at offset `0x310000` with size `0xCF0000` bytes. Do not use a partition table for a different flash size without adjusting `partitions.csv`.
 
 ## Initial Wi-Fi setup
 
@@ -136,6 +136,20 @@ The re-plug request starts a dedicated FreeRTOS task so that the HTTP response c
 
 This was verified on the Waveshare board with its internal FAT16 volume attached to Windows. During two controlled requests, Windows observed the USB device disappear and return, `replug_pending` changed from `true` to `false`, and the network API remained available without a restart. The FAT volume then reappeared with the same drive letter and healthy status.
 
+## Firmware OTA updates
+
+After the OTA-enabled partition table has been flashed through the bootloader once, subsequent application updates can be uploaded over Wi-Fi in network mode:
+
+```bash
+curl --data-binary "@build/usb_wifi_drive.bin" "http://192.168.1.50/__update"
+```
+
+The request must use POST with a known Content-Length. Firmware streams directly into the inactive OTA slot; it is not stored on the FAT volume. Images larger than the target slot are rejected, and ESP-IDF validates the completed image before the boot selection changes. A successful upload returns HTTP 202 and restarts one second later. Poll `__control` after reconnecting and inspect `firmware.running`, `firmware.version`, and the other firmware status fields.
+
+The first wired flash installs `ota_data_initial.bin` along with the bootloader, partition table, and application. It leaves the storage partition unchanged. Later updates require no BOOT or RESET interaction. A newly booted application is marked valid only after storage initialization succeeds and either the station connects or the setup AP becomes available. Until that self-test passes, a reset or power loss makes the bootloader roll back to the previous working application. The ROM bootloader remains available for wired recovery.
+
+Firmware updates are accepted only in network mode so that OTA flash writes cannot interfere with an active Gotek or USB host. OTA, restart, mode-change, and re-plug operations reject overlapping requests.
+
 ## Formatting
 
 Open `/__config`, select the medium and FAT type, enable **Format during restart**, type `ERASE`, save, and restart remotely. The request remains pending across restarts until formatting and mounting succeed. Formatting destroys all data on the selected medium. Changing the FAT selection alone does not reformat an existing valid volume.
@@ -144,6 +158,6 @@ If storage initialization fails, Wi-Fi configuration and remote control still st
 
 ## Security and limitations
 
-The server uses plain HTTP without application authentication. Use a trusted LAN and change the default setup-AP password before deploying it. Anyone able to reach the device can modify files, request formatting through the confirmation field, and switch USB modes. NVS credentials are not encrypted by this application.
+The server uses plain HTTP without application authentication. Use a trusted LAN and change the default setup-AP password before deploying it. Anyone able to reach the device can modify files, install firmware, request formatting through the confirmation field, and switch USB modes. NVS credentials are not encrypted by this application.
 
-The ESP32-S3 USB peripheral is full-speed, not high-speed. Internal-flash writes are slow and consume flash erase cycles despite wear leveling; use microSD for frequent or large updates. The Espressif development USB VID/PID is suitable for this prototype, not for a commercial product. Firmware updates are still flashed through the bootloader; the remote update API updates drive contents, not the running firmware.
+The ESP32-S3 USB peripheral is full-speed, not high-speed. Internal-flash writes are slow and consume flash erase cycles despite wear leveling; use microSD for frequent or large updates. The Espressif development USB VID/PID is suitable for this prototype, not for a commercial product.

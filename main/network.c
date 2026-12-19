@@ -18,6 +18,7 @@
 #include "freertos/task.h"
 #include "mdns.h"
 #include "nvs_flash.h"
+#include "ota.h"
 #include "storage.h"
 #include "webdav.h"
 
@@ -295,19 +296,27 @@ static esp_err_t handle_control_get(httpd_req_t *request)
 {
     char address[16];
     network_ip_address(address, sizeof(address));
-    char response[768];
+    char response[1024];
+    ota_status_t ota_status;
+    ota_get_status(&ota_status);
     snprintf(response, sizeof(response),
         "{\"mode\":\"%s\",\"storage\":{\"ready\":%s,\"media\":\"%s\","
         "\"filesystem\":\"%s\",\"capacity\":%" PRIu64 ",\"free\":%" PRIu64 "},"
         "\"network\":{\"state\":\"%s\",\"ip\":\"%s\",\"station_connected\":%s,"
         "\"ap_active\":%s,\"disconnect_reason\":%d},\"restart_pending\":%s,"
-        "\"replug_pending\":%s}\n",
+        "\"replug_pending\":%s,\"firmware\":{\"version\":\"%s\",\"running\":\"%s\","
+        "\"update_pending\":%s,\"restart_pending\":%s,\"received\":%u,"
+        "\"total\":%u,\"target\":\"%s\",\"error\":\"%s\"}}\n",
         s_settings.run_mode == SETTINGS_RUN_USB ? "usb" : "network",
         storage_is_ready() ? "true" : "false", storage_is_sd() ? "sd" : "internal",
         storage_fat_name(), storage_capacity_bytes(), storage_free_bytes(),
         network_state(), address, network_station_connected() ? "true" : "false",
         network_ap_active() ? "true" : "false", s_disconnect_reason,
-        s_restart_pending ? "true" : "false", s_replug_pending ? "true" : "false");
+        s_restart_pending || ota_status.restart_pending ? "true" : "false",
+        s_replug_pending ? "true" : "false",
+        ota_status.version, ota_status.running, ota_status.pending ? "true" : "false",
+        ota_status.restart_pending ? "true" : "false", (unsigned)ota_status.received,
+        (unsigned)ota_status.total, ota_status.target, ota_status.error);
     return send_text(request, "200 OK", "application/json", response);
 }
 
@@ -340,7 +349,7 @@ static esp_err_t handle_control_post(httpd_req_t *request)
     if (form_value(body, "action", action, sizeof(action)) != ESP_OK) {
         return send_text(request, "400 Bad Request", "text/plain", "Missing action");
     }
-    if (s_restart_pending || s_replug_pending) {
+    if (s_restart_pending || s_replug_pending || ota_is_pending()) {
         return send_text(request, "409 Conflict", "text/plain", "Operation already pending");
     }
     if (strcmp(action, "replug") == 0) {
@@ -385,6 +394,14 @@ static esp_err_t handle_control_post(httpd_req_t *request)
         "{\"status\":\"restarting\",\"delay_ms\":1000}\n");
 }
 
+static esp_err_t handle_ota_post(httpd_req_t *request)
+{
+    if (s_restart_pending || s_replug_pending) {
+        return send_text(request, "409 Conflict", "text/plain", "Operation already pending");
+    }
+    return ota_handle_post(request);
+}
+
 static esp_err_t start_http_server(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -396,6 +413,7 @@ static esp_err_t start_http_server(void)
     config.recv_wait_timeout = 20;
     config.send_wait_timeout = 20;
 
+    ota_init(s_settings.run_mode == SETTINGS_RUN_NETWORK);
     httpd_handle_t server;
     esp_err_t err = httpd_start(&server, &config);
     if (err != ESP_OK) {
@@ -413,10 +431,14 @@ static esp_err_t start_http_server(void)
     const httpd_uri_t control_post = {
         .uri = "/__control", .method = HTTP_POST, .handler = handle_control_post,
     };
+    const httpd_uri_t update_post = {
+        .uri = "/__update", .method = HTTP_POST, .handler = handle_ota_post,
+    };
     err = httpd_register_uri_handler(server, &config_get);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &config_post);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_get);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_post);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &update_post);
     if (err == ESP_OK) {
         err = webdav_register(server, s_settings.run_mode == SETTINGS_RUN_NETWORK);
     }

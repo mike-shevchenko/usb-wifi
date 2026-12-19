@@ -10,6 +10,7 @@
 #include "freertos/task.h"
 #include "network.h"
 #include "nvs_flash.h"
+#include "ota.h"
 #include "settings.h"
 #include "storage.h"
 
@@ -170,7 +171,12 @@ void app_main(void)
         ESP_ERROR_CHECK(settings_clear_setup());
     }
 
+    bool network_ready = err == ESP_OK;
     while (true) {
+        if (network_ready && storage_is_ready() &&
+            (network_station_connected() || network_ap_active())) {
+            ota_confirm_if_ready();
+        }
         poll_button();
         show_status();
         vTaskDelay(pdMS_TO_TICKS(100));

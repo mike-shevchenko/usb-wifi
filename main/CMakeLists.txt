@@ -3,11 +3,13 @@ idf_component_register(
         "app_main.c"
         "display.c"
         "network.c"
+        "ota.c"
         "settings.c"
         "storage.c"
         "webdav.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES
+        app_update
         driver
         esp_event
         esp_http_server
