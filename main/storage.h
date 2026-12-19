@@ -10,6 +10,7 @@
 
 esp_err_t storage_init(const settings_t *settings);
 esp_err_t storage_expose_usb(void);
+esp_err_t storage_replug(void);
 bool storage_is_ready(void);
 bool storage_is_sd(void);
 const char *storage_media_name(void);

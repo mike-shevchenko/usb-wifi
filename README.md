@@ -73,13 +73,15 @@ http://usb-wifi.local/
 
 Replace the example address with the displayed address. The Windows WebClient service must be available, as it is for any native Windows WebDAV folder. No custom driver or host script is used.
 
-If the guest subnet overlaps a VPN route, add a nonpersistent host route through Keenetic. For the configured example, this PC is `192.168.1.35`, Keenetic is `192.168.1.1`, and the drive is `10.1.30.125`:
+If the guest subnet overlaps a VPN route, add a nonpersistent host route through Keenetic. For the configured example, this PC is `192.168.1.70`, Keenetic is `192.168.1.1`, and the drive is `10.1.30.125`:
 
 ```bat
 route add 10.1.30.125 mask 255.255.255.255 192.168.1.1 metric 1
 ```
 
 Run this from an elevated Windows command prompt. It affects only the drive address and disappears after reboot. Remove it immediately with `route delete 10.1.30.125` if needed.
+
+The configured Keenetic also reserves `10.1.30.125` for the drive. Its `USB-WIFI-PC` ACL on the home `Bridge0` interface permits only TCP port 80 from `192.168.1.70` to `10.1.30.125`; other guest access remains restricted. If the PC receives a different address, update this ACL as well as the host route.
 
 ## Linux
 
@@ -120,14 +122,19 @@ curl -T DSKA0000.IMG "http://192.168.1.50/DSKA0000.IMG"
 # Detach WebDAV and enumerate as a new USB drive on the Gotek or PC.
 curl -d action=usb "http://192.168.1.50/__control"
 
-# Re-enumerate USB without changing the persistent USB mode.
+# Disconnect USB for one second and reconnect without restarting the ESP32.
+# Available only with ready storage in USB mode; persistent settings are unchanged.
 curl -d action=replug "http://192.168.1.50/__control"
 
 # Restart without changing mode, for example after saving Wi-Fi settings.
 curl -d action=restart "http://192.168.1.50/__control"
 ```
 
-A successful control change returns HTTP 202 and restarts one second later. Automation should poll `__control` until the new mode and IP address are available. A typical AI workflow is `network`, wait, upload and verify files, `usb`, wait, then use the Gotek. Switching away from USB while a host is actively writing can corrupt the FAT volume; issue `network` only when the Gotek or computer is idle, and eject a computer volume first when possible.
+A successful control change returns HTTP 202. The `network`, `usb`, and `restart` actions restart one second later; `replug` instead keeps the firmware and Wi-Fi connection running, disconnects USB for one second, and reconnects it. During re-plugging, `__control` reports `replug_pending: true`. Automation should poll `__control` until the requested operation finishes and, after a mode change, the new mode and IP address are available. A typical AI workflow is `network`, wait, upload and verify files, `usb`, wait, then use the Gotek. Switching away from USB while a host is actively writing can corrupt the FAT volume; issue `network` only when the Gotek or computer is idle, and eject a computer volume first when possible. The current `replug` action does not ask a Gotek to flush its cached writes; use it only while the attached host is idle.
+
+The re-plug request starts a dedicated FreeRTOS task so that the HTTP response can complete before USB changes state. After a 100 ms delay, `storage_replug()` calls TinyUSB `tud_disconnect()`, waits 1000 ms, and calls `tud_connect()`. It does not unmount or format storage, restart the ESP32, reinstall the USB driver, or change the persistent USB/WebDAV mode. The response is `202 {"status":"replugging","disconnect_ms":1000}`. Requests made outside USB mode or without ready storage return HTTP 409; an overlapping restart, mode change, or re-plug also returns HTTP 409. Once the operation ends, `replug_pending` returns to `false`; a TinyUSB failure is recorded in the device log because the HTTP response has already been sent.
+
+This was verified on the Waveshare board with its internal FAT16 volume attached to Windows. During two controlled requests, Windows observed the USB device disappear and return, `replug_pending` changed from `true` to `false`, and the network API remained available without a restart. The FAT volume then reappeared with the same drive letter and healthy status.
 
 ## Formatting
 

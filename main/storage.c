@@ -18,6 +18,8 @@
 #include "esp_mac.h"
 #include "esp_partition.h"
 #include "ff.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "sdmmc_cmd.h"
 #include "tinyusb.h"
 #include "tusb_msc_storage.h"
@@ -37,6 +39,7 @@ static wl_handle_t s_wl_handle = WL_INVALID_HANDLE;
 static sdmmc_card_t *s_card;
 static bool s_is_sd;
 static bool s_ready;
+static bool s_usb_exposed;
 static uint8_t s_fat_type;
 static uint64_t s_free_bytes;
 static bool s_free_valid;
@@ -377,7 +380,26 @@ esp_err_t storage_expose_usb(void)
         .external_phy = false,
         .configuration_descriptor = s_configuration_descriptor,
     };
-    return tinyusb_driver_install(&config);
+    err = tinyusb_driver_install(&config);
+    s_usb_exposed = err == ESP_OK;
+    return err;
+}
+
+esp_err_t storage_replug(void)
+{
+    if (!s_ready || !s_usb_exposed) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (!tud_disconnect()) {
+        return ESP_FAIL;
+    }
+    ESP_LOGI(kTag, "USB disconnected for logical re-plug");
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    if (!tud_connect()) {
+        return ESP_FAIL;
+    }
+    ESP_LOGI(kTag, "USB reconnected");
+    return ESP_OK;
 }
 
 bool storage_is_ready(void)

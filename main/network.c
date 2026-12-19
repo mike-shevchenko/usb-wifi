@@ -30,6 +30,7 @@ static esp_netif_t *s_access_point;
 static bool s_station_connected;
 static bool s_ap_active;
 static bool s_restart_pending;
+static bool s_replug_pending;
 static int s_connect_retries;
 static int s_disconnect_reason;
 static char s_station_ip[16];
@@ -299,13 +300,14 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         "{\"mode\":\"%s\",\"storage\":{\"ready\":%s,\"media\":\"%s\","
         "\"filesystem\":\"%s\",\"capacity\":%" PRIu64 ",\"free\":%" PRIu64 "},"
         "\"network\":{\"state\":\"%s\",\"ip\":\"%s\",\"station_connected\":%s,"
-        "\"ap_active\":%s,\"disconnect_reason\":%d},\"restart_pending\":%s}\n",
+        "\"ap_active\":%s,\"disconnect_reason\":%d},\"restart_pending\":%s,"
+        "\"replug_pending\":%s}\n",
         s_settings.run_mode == SETTINGS_RUN_USB ? "usb" : "network",
         storage_is_ready() ? "true" : "false", storage_is_sd() ? "sd" : "internal",
         storage_fat_name(), storage_capacity_bytes(), storage_free_bytes(),
         network_state(), address, network_station_connected() ? "true" : "false",
         network_ap_active() ? "true" : "false", s_disconnect_reason,
-        s_restart_pending ? "true" : "false");
+        s_restart_pending ? "true" : "false", s_replug_pending ? "true" : "false");
     return send_text(request, "200 OK", "application/json", response);
 }
 
@@ -314,6 +316,18 @@ static void restart_task(void *argument)
     (void)argument;
     vTaskDelay(pdMS_TO_TICKS(1000));
     esp_restart();
+}
+
+static void replug_task(void *argument)
+{
+    (void)argument;
+    vTaskDelay(pdMS_TO_TICKS(100));
+    esp_err_t err = storage_replug();
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "USB re-plug failed: %s", esp_err_to_name(err));
+    }
+    s_replug_pending = false;
+    vTaskDelete(NULL);
 }
 
 static esp_err_t handle_control_post(httpd_req_t *request)
@@ -326,16 +340,31 @@ static esp_err_t handle_control_post(httpd_req_t *request)
     if (form_value(body, "action", action, sizeof(action)) != ESP_OK) {
         return send_text(request, "400 Bad Request", "text/plain", "Missing action");
     }
+    if (s_restart_pending || s_replug_pending) {
+        return send_text(request, "409 Conflict", "text/plain", "Operation already pending");
+    }
+    if (strcmp(action, "replug") == 0) {
+        if (s_settings.run_mode != SETTINGS_RUN_USB || !storage_is_ready()) {
+            return send_text(request, "409 Conflict", "text/plain",
+                "Re-plug requires ready storage in USB mode");
+        }
+        s_replug_pending = true;
+        BaseType_t created = xTaskCreate(replug_task, "replug", 2048, NULL, 5, NULL);
+        if (created != pdPASS) {
+            s_replug_pending = false;
+            return send_text(request, "500 Internal Server Error", "text/plain",
+                "Cannot start USB re-plug");
+        }
+        return send_text(request, "202 Accepted", "application/json",
+            "{\"status\":\"replugging\",\"disconnect_ms\":1000}\n");
+    }
     settings_run_mode_t mode = s_settings.run_mode;
     if (strcmp(action, "network") == 0) {
         mode = SETTINGS_RUN_NETWORK;
     } else if (strcmp(action, "usb") == 0) {
         mode = SETTINGS_RUN_USB;
-    } else if (strcmp(action, "replug") != 0 && strcmp(action, "restart") != 0) {
+    } else if (strcmp(action, "restart") != 0) {
         return send_text(request, "400 Bad Request", "text/plain", "Unknown action");
-    }
-    if (s_restart_pending) {
-        return send_text(request, "409 Conflict", "text/plain", "Restart already pending");
     }
     esp_err_t err = ESP_OK;
     if (mode != s_settings.run_mode) {
