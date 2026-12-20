@@ -165,30 +165,33 @@ void display_clear(void)
     memset(s_framebuffer, 0, sizeof(s_framebuffer));
 }
 
-void display_write_line(int line, const char *text, uint16_t color)
+#if CONFIG_USB_WIFI_LARGE_FONT
+static void draw_large_text(int line, int column, const char *text, uint16_t color)
 {
-    if (!s_panel || line < 0 || line >= LCD_HEIGHT / LCD_LINE_HEIGHT) {
+    if (!s_panel || line < 0 || line >= LCD_HEIGHT / LCD_LINE_HEIGHT || column < 0) {
         return;
     }
     uint16_t *line_pixels = s_framebuffer + line * LCD_LINE_HEIGHT * LCD_WIDTH;
-    memset(line_pixels, 0, LCD_WIDTH * LCD_GLYPH_HEIGHT * sizeof(*line_pixels));
     const uint16_t foreground = __builtin_bswap16(color);
     size_t length = strlen(text);
-#if CONFIG_USB_WIFI_LARGE_FONT
-    if (length > LCD_WIDTH / (ZX_FONT_WIDTH * LCD_SCALE)) {
-        length = LCD_WIDTH / (ZX_FONT_WIDTH * LCD_SCALE);
+    if (column >= LCD_WIDTH / (ZX_FONT_WIDTH * LCD_SCALE)) {
+        return;
+    }
+    size_t capacity = LCD_WIDTH / (ZX_FONT_WIDTH * LCD_SCALE) - column;
+    if (length > capacity) {
+        length = capacity;
     }
     for (size_t character = 0; character < length; ++character) {
         const uint8_t *glyph = zx_font_glyph((uint8_t)text[character]);
-        const int x_origin = character * ZX_FONT_WIDTH * LCD_SCALE;
+        const int x_origin = (column + character) * ZX_FONT_WIDTH * LCD_SCALE;
         for (int row = 0; row < ZX_FONT_HEIGHT; ++row) {
-            for (int column = 0; column < ZX_FONT_WIDTH; ++column) {
-                if (!(glyph[row] & (1U << (ZX_FONT_WIDTH - 1 - column)))) {
+            for (int glyph_column = 0; glyph_column < ZX_FONT_WIDTH; ++glyph_column) {
+                if (!(glyph[row] & (1U << (ZX_FONT_WIDTH - 1 - glyph_column)))) {
                     continue;
                 }
                 for (int dy = 0; dy < LCD_SCALE; ++dy) {
                     for (int dx = 0; dx < LCD_SCALE; ++dx) {
-                        int x = x_origin + column * LCD_SCALE + dx;
+                        int x = x_origin + glyph_column * LCD_SCALE + dx;
                         int y = row * LCD_SCALE + dy;
                         line_pixels[y * LCD_WIDTH + x] = foreground;
                     }
@@ -196,7 +199,21 @@ void display_write_line(int line, const char *text, uint16_t color)
             }
         }
     }
+}
+#endif
+
+void display_write_line(int line, const char *text, uint16_t color)
+{
+    if (!s_panel || line < 0 || line >= LCD_HEIGHT / LCD_LINE_HEIGHT) {
+        return;
+    }
+    uint16_t *line_pixels = s_framebuffer + line * LCD_LINE_HEIGHT * LCD_WIDTH;
+    memset(line_pixels, 0, LCD_WIDTH * LCD_GLYPH_HEIGHT * sizeof(*line_pixels));
+    size_t length = strlen(text);
+#if CONFIG_USB_WIFI_LARGE_FONT
+    draw_large_text(line, 0, text, color);
 #else
+    const uint16_t foreground = __builtin_bswap16(color);
     if (length > 15) {
         length = 15;
     }
@@ -219,6 +236,35 @@ void display_write_line(int line, const char *text, uint16_t color)
             }
         }
     }
+#endif
+}
+
+void display_write_span(int line, int column, const char *text, uint16_t color)
+{
+#if CONFIG_USB_WIFI_LARGE_FONT
+    draw_large_text(line, column, text, color);
+#else
+    (void)line;
+    (void)column;
+    (void)text;
+    (void)color;
+#endif
+}
+
+void display_write_inverted(int line, const char *text, uint16_t color)
+{
+#if CONFIG_USB_WIFI_LARGE_FONT
+    if (!s_panel || line < 0 || line >= LCD_HEIGHT / LCD_LINE_HEIGHT) {
+        return;
+    }
+    uint16_t *line_pixels = s_framebuffer + line * LCD_LINE_HEIGHT * LCD_WIDTH;
+    const uint16_t background = __builtin_bswap16(color);
+    for (int i = 0; i < LCD_WIDTH * LCD_GLYPH_HEIGHT; ++i) {
+        line_pixels[i] = background;
+    }
+    draw_large_text(line, 0, text, DISPLAY_COLOR_BLACK);
+#else
+    display_write_line(line, text, color);
 #endif
 }
 

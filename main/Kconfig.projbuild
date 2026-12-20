@@ -2,7 +2,7 @@ menu "USB Wi-Fi Drive"
 
     config USB_WIFI_AP_SSID
         string "Configuration AP SSID"
-        default "ESP32-USB-WiFi"
+        default "USB-WIFI"
         help
             SSID used during initial setup and when the configured station is unavailable.
 
@@ -24,7 +24,7 @@ menu "USB Wi-Fi Drive"
 
     config USB_WIFI_LARGE_FONT
         bool "Landscape 13x5 ZX Cyrillic display"
-        default n
+        default y
         help
             Rotate the ST7789 90 degrees anticlockwise and draw 6x8 KOI8-R glyphs at 4x scale.
 

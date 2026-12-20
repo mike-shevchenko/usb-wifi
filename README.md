@@ -55,7 +55,7 @@ The flash map contains two 1.5 MB OTA application slots and an 8 KB OTA selectio
 
 ## Display font generation
 
-The optional `USB_WIFI_LARGE_FONT` display uses the ZX Cyr 6x8 font at 4x scale, rotated 90 degrees anticlockwise into 13 columns and 5 rows. Its byte encoding follows FlashFloppy's reduced Cyrillic set: ASCII at `0x20-0x7E`, 64 Russian letters in KOI8-R order at `0xC0-0xFF`, and a hollow-square fallback at `0x7F`. Each glyph is eight uncompressed row bytes. The option is disabled by default until the five-row status layout is defined.
+The default `USB_WIFI_LARGE_FONT` display uses the ZX Cyr 6x8 font at 4x scale, rotated 90 degrees anticlockwise into 13 columns and 5 rows. Its byte encoding follows FlashFloppy's reduced Cyrillic set: ASCII at `0x20-0x7E`, 64 Russian letters in KOI8-R order at `0xC0-0xFF`, and a hollow-square fallback at `0x7F`. Each glyph is eight uncompressed row bytes. The main screen shows the action, storage parameters, network state, and IP or error. Short BOOT opens Help/Act; BOOT hold performs the main action. Help uses short presses to cycle and a hold to activate, with RETURN selected by default. Leaving explicit Setup AP restarts in station mode. The legacy portrait layout remains available by disabling `USB_WIFI_LARGE_FONT`.
 
 Regenerate the editable KOI8-R PNG from the retro-tools source, then regenerate the C table:
 
@@ -69,15 +69,15 @@ The generator uses only the Python standard library. Edit the 32-by-8-cell PNG t
 
 ## Initial Wi-Fi setup
 
-1. Power the device. With no saved station credentials, or after a long BOOT press, it starts the WPA2-protected AP `ESP32-USB-WiFi` with password `usbwifi123`.
+1. Power the device. With no saved station credentials, or after requesting Setup AP, it starts the WPA2-protected AP `USB-WIFI-####` with password `usbwifi123`. The four decimal digits are stable for each device, derived from its factory MAC address.
 2. Connect the computer to that AP and open `http://192.168.4.1/__config`.
 3. Enter the common Wi-Fi SSID and password, select the storage medium, and save.
 4. Click **Restart now** on the confirmation page. No RESET press is required.
 5. The device joins the common network, so the computer can keep using its normal Wi-Fi internet connection. The display and `http://usb-wifi.local/__control` show the assigned IP address. mDNS availability depends on the host and network; the numeric address is the reliable option.
 
-If station connection fails repeatedly, the device opens the setup AP while continuing to retry the saved station. The AP credentials can be changed at build time under `idf.py menuconfig` in **USB Wi-Fi Drive**. Station credentials are stored in NVS, not in the source tree.
+If station connection fails repeatedly, the device opens the setup AP while continuing to retry the saved station. The AP base name and password can be changed at build time under `idf.py menuconfig` in **USB Wi-Fi Drive**; the four-decimal suffix is appended automatically. Station credentials are stored in NVS, not in the source tree.
 
-The second physical button is RESET. A short BOOT press switches between USB and WebDAV modes; holding BOOT for three seconds restarts into setup AP mode. All of these operations also have remote equivalents.
+The second physical button is RESET. In the landscape UI, short BOOT opens Help/Act and BOOT hold performs the displayed action; Help uses short presses to cycle and a hold to activate. In the legacy UI, short BOOT switches USB/WebDAV modes and holding BOOT for three seconds restarts into setup AP mode. All of these operations also have remote equivalents.
 
 ## Windows Explorer
 

@@ -35,6 +35,7 @@ static bool s_replug_pending;
 static int s_connect_retries;
 static int s_disconnect_reason;
 static char s_station_ip[16];
+static char s_ap_ssid[33];
 
 static void set_common_headers(httpd_req_t *request)
 {
@@ -51,16 +52,30 @@ static esp_err_t send_text(httpd_req_t *request, const char *status,
     return httpd_resp_sendstr(request, text);
 }
 
+static void init_ap_ssid(void)
+{
+    uint8_t mac[6];
+    uint32_t hash = 2166136261;
+    if (esp_read_mac(mac, ESP_MAC_WIFI_STA) != ESP_OK) {
+        memset(mac, 0, sizeof(mac));
+    }
+    for (size_t i = 0; i < sizeof(mac); ++i) {
+        hash = (hash ^ mac[i]) * 16777619;
+    }
+    snprintf(s_ap_ssid, sizeof(s_ap_ssid), "%s-%04" PRIu32,
+        CONFIG_USB_WIFI_AP_SSID, hash % 10000);
+}
+
 static void enable_ap(void)
 {
     if (s_ap_active) {
         return;
     }
     wifi_config_t config = {0};
-    strlcpy((char *)config.ap.ssid, CONFIG_USB_WIFI_AP_SSID, sizeof(config.ap.ssid));
+    strlcpy((char *)config.ap.ssid, s_ap_ssid, sizeof(config.ap.ssid));
     strlcpy((char *)config.ap.password, CONFIG_USB_WIFI_AP_PASSWORD,
         sizeof(config.ap.password));
-    config.ap.ssid_len = strlen(CONFIG_USB_WIFI_AP_SSID);
+    config.ap.ssid_len = strlen(s_ap_ssid);
     config.ap.channel = CONFIG_USB_WIFI_AP_CHANNEL;
     config.ap.authmode = WIFI_AUTH_WPA2_PSK;
     config.ap.max_connection = 4;
@@ -70,8 +85,7 @@ static void enable_ap(void)
     if (esp_wifi_set_mode(mode) == ESP_OK &&
         esp_wifi_set_config(WIFI_IF_AP, &config) == ESP_OK) {
         s_ap_active = true;
-        ESP_LOGW(kTag, "Configuration AP %s available at 192.168.4.1",
-            CONFIG_USB_WIFI_AP_SSID);
+        ESP_LOGW(kTag, "Configuration AP %s available at 192.168.4.1", s_ap_ssid);
     }
 }
 
@@ -501,6 +515,7 @@ static esp_err_t start_http_server(void)
 esp_err_t network_start(const settings_t *settings)
 {
     s_settings = *settings;
+    init_ap_ssid();
     ESP_RETURN_ON_ERROR(esp_netif_init(), kTag, "Netif initialization failed");
     ESP_RETURN_ON_ERROR(esp_event_loop_create_default(), kTag, "Event loop failed");
     s_station = esp_netif_create_default_wifi_sta();
@@ -566,6 +581,11 @@ bool network_station_connected(void)
 bool network_ap_active(void)
 {
     return s_ap_active;
+}
+
+const char *network_ap_ssid(void)
+{
+    return s_ap_ssid;
 }
 
 int network_disconnect_reason(void)

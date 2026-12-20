@@ -20,6 +20,18 @@
 static const char *kTag = "main";
 static settings_t s_settings;
 
+#if CONFIG_USB_WIFI_LARGE_FONT
+typedef enum {
+    UI_MAIN,
+    UI_HELP,
+    UI_SETUP_AP,
+} ui_screen_t;
+
+static ui_screen_t s_ui_screen;
+static int s_menu_selection;
+#endif
+
+#if !CONFIG_USB_WIFI_LARGE_FONT
 static void show_status(void)
 {
     static char previous[160];
@@ -53,7 +65,7 @@ static void show_status(void)
     display_write_line(7, network_state(), DISPLAY_COLOR_YELLOW);
     display_write_line(8, address, DISPLAY_COLOR_CYAN);
     if (network_ap_active()) {
-        display_write_line(9, CONFIG_USB_WIFI_AP_SSID, DISPLAY_COLOR_WHITE);
+        display_write_line(9, network_ap_ssid(), DISPLAY_COLOR_WHITE);
         display_write_line(10, "CFG: /__CONFIG", DISPLAY_COLOR_WHITE);
     } else if (network_station_connected()) {
         display_write_line(9, "USB-WIFI.LOCAL", DISPLAY_COLOR_WHITE);
@@ -78,13 +90,143 @@ static void show_status(void)
     display_write_line(17, "HOLD: SETUP AP", DISPLAY_COLOR_WHITE);
     display_present();
 }
+#else
+
+static const char *network_state_text(void)
+{
+    if (network_station_connected()) {
+        return "STATION";
+    }
+    if (network_ap_active()) {
+        return s_settings.ssid[0] ? "AP+RETRY" : "SETUP AP";
+    }
+    return "CONNECTING";
+}
+
+static void format_capacity(char *text, size_t size, uint64_t capacity)
+{
+    if (capacity >= 1000000000) {
+        snprintf(text, size, "%lluG",
+            (unsigned long long)((capacity + 500000000) / 1000000000));
+    } else {
+        snprintf(text, size, "%lluM",
+            (unsigned long long)(capacity / (1024 * 1024)));
+    }
+}
+
+static void format_ip(char *output, size_t size, const char *address)
+{
+    strlcpy(output, address, size);
+    size_t length = strlen(output);
+    int component = 0;
+    while (length > 13 && component < (int)length) {
+        char *dot = strchr(output + component, '.');
+        if (!dot) {
+            break;
+        }
+        int digits = dot - (output + component);
+        if (digits == 3) {
+            memmove(dot, dot + 1, strlen(dot));
+            --length;
+        }
+        component += digits + (digits == 3 ? 0 : 1);
+    }
+}
+
+static void show_main_screen(void)
+{
+    char line[32];
+    display_write_line(0, "  ^ HELP/ACT", DISPLAY_COLOR_GRAY);
+    display_write_line(1, "USB-WIFI", DISPLAY_COLOR_WHITE);
+    display_write_span(1, 9, s_settings.run_mode == SETTINGS_RUN_USB ? "EJCT" : "PLUG",
+        DISPLAY_COLOR_GREEN);
+
+    display_write_line(2, "", DISPLAY_COLOR_GRAY);
+    display_write_span(2, 0, storage_fat_name(), DISPLAY_COLOR_CYAN);
+    format_capacity(line, sizeof(line), storage_capacity_bytes());
+    display_write_span(2, 6, line, DISPLAY_COLOR_CYAN);
+    display_write_span(2, 10, storage_is_sd() ? "uSD" : "INT", DISPLAY_COLOR_GREEN);
+    display_write_line(3, network_state_text(), DISPLAY_COLOR_GREEN);
+
+    if (storage_error()[0]) {
+        display_write_line(4, "STORAGE ERROR", DISPLAY_COLOR_MAGENTA);
+    } else if (!network_station_connected() && network_disconnect_reason() != 0) {
+        snprintf(line, sizeof(line), "WIFI ERR: %d", network_disconnect_reason());
+        display_write_line(4, line, DISPLAY_COLOR_MAGENTA);
+    } else {
+        char address[16];
+        network_ip_address(address, sizeof(address));
+        format_ip(line, sizeof(line), address);
+        display_write_line(4, line, DISPLAY_COLOR_CYAN);
+    }
+}
+
+static void show_help_screen(void)
+{
+    const char *items[3] = {
+        "RETURN",
+        "SET UP AP",
+        s_settings.run_mode == SETTINGS_RUN_USB ? "EJECT" : "PLUG IN",
+    };
+    display_write_line(0, "  ^ HOLD: ACT", DISPLAY_COLOR_GRAY);
+    for (int i = 0; i < 3; ++i) {
+        if (i == s_menu_selection) {
+            display_write_inverted(i + 1, items[i], DISPLAY_COLOR_YELLOW);
+        } else {
+            display_write_line(i + 1, items[i], DISPLAY_COLOR_YELLOW);
+        }
+    }
+    display_write_line(4, "IP/__CONTROL", DISPLAY_COLOR_GRAY);
+}
+
+static void show_setup_ap_screen(void)
+{
+    display_write_line(0, "  ^ RETURN", DISPLAY_COLOR_GRAY);
+    display_write_line(1, "SET UP AP", DISPLAY_COLOR_YELLOW);
+    display_write_line(2, "192.168.4.1", DISPLAY_COLOR_CYAN);
+    display_write_line(3, network_ap_ssid(), DISPLAY_COLOR_GREEN);
+    display_write_line(4, "IP/__CONFIG", DISPLAY_COLOR_GRAY);
+}
+
+static void show_status(void)
+{
+    static char previous[192];
+    char current[192];
+    char address[16];
+    network_ip_address(address, sizeof(address));
+    snprintf(current, sizeof(current), "%d|%d|%d|%s|%s|%s|%d|%d|%d|%" PRIu64 "|%s",
+        s_ui_screen, s_menu_selection, s_settings.run_mode, storage_error(),
+        network_state_text(), address, network_station_connected(), network_ap_active(),
+        network_disconnect_reason(), storage_capacity_bytes(), network_ap_ssid());
+    if (strcmp(previous, current) == 0) {
+        return;
+    }
+    strlcpy(previous, current, sizeof(previous));
+    display_clear();
+    if (s_ui_screen == UI_HELP) {
+        show_help_screen();
+    } else if (s_ui_screen == UI_SETUP_AP) {
+        show_setup_ap_screen();
+    } else {
+        show_main_screen();
+    }
+    display_present();
+}
+#endif
 
 static void restart_for_mode(settings_run_mode_t mode)
 {
     display_clear();
+#if CONFIG_USB_WIFI_LARGE_FONT
+    display_write_line(0, "USB-WIFI", DISPLAY_COLOR_WHITE);
+    display_write_line(2, "RESTARTING", DISPLAY_COLOR_YELLOW);
+    display_write_line(3, mode == SETTINGS_RUN_USB ? "USB MSC" : "WEBDAV",
+        DISPLAY_COLOR_GREEN);
+#else
     display_write_line(3, "RESTARTING", DISPLAY_COLOR_YELLOW);
     display_write_line(5, mode == SETTINGS_RUN_USB ? "USB MSC MODE" : "WEBDAV MODE",
         DISPLAY_COLOR_GREEN);
+#endif
     display_present();
     if (settings_set_run_mode(mode) != ESP_OK) {
         ESP_LOGE(kTag, "Cannot persist mode");
@@ -97,8 +239,14 @@ static void restart_for_mode(settings_run_mode_t mode)
 static void restart_for_setup(void)
 {
     display_clear();
+#if CONFIG_USB_WIFI_LARGE_FONT
+    display_write_line(0, "USB-WIFI", DISPLAY_COLOR_WHITE);
+    display_write_line(2, "SET UP AP", DISPLAY_COLOR_YELLOW);
+    display_write_line(3, "RESTARTING", DISPLAY_COLOR_GREEN);
+#else
     display_write_line(3, "SETUP AP", DISPLAY_COLOR_YELLOW);
     display_write_line(5, "RESTARTING", DISPLAY_COLOR_YELLOW);
+#endif
     display_present();
     if (settings_request_setup() != ESP_OK) {
         ESP_LOGE(kTag, "Cannot request setup AP");
@@ -106,6 +254,42 @@ static void restart_for_setup(void)
     }
     vTaskDelay(pdMS_TO_TICKS(300));
     esp_restart();
+}
+
+static void short_button_action(void)
+{
+#if CONFIG_USB_WIFI_LARGE_FONT
+    if (s_ui_screen == UI_SETUP_AP) {
+        restart_for_mode(s_settings.run_mode);
+    } else if (s_ui_screen == UI_HELP) {
+        s_menu_selection = (s_menu_selection + 1) % 3;
+    } else {
+        s_ui_screen = UI_HELP;
+        s_menu_selection = 0;
+    }
+#else
+    restart_for_mode(s_settings.run_mode == SETTINGS_RUN_USB
+        ? SETTINGS_RUN_NETWORK : SETTINGS_RUN_USB);
+#endif
+}
+
+static void long_button_action(void)
+{
+#if CONFIG_USB_WIFI_LARGE_FONT
+    if (s_ui_screen == UI_SETUP_AP) {
+        return;
+    }
+    if (s_ui_screen == UI_HELP && s_menu_selection == 0) {
+        s_ui_screen = UI_MAIN;
+    } else if (s_ui_screen == UI_HELP && s_menu_selection == 1) {
+        restart_for_setup();
+    } else {
+        restart_for_mode(s_settings.run_mode == SETTINGS_RUN_USB
+            ? SETTINGS_RUN_NETWORK : SETTINGS_RUN_USB);
+    }
+#else
+    restart_for_setup();
+#endif
 }
 
 static void poll_button(void)
@@ -129,12 +313,11 @@ static void poll_button(void)
         } else if (!long_press &&
             xTaskGetTickCount() - press_started >= pdMS_TO_TICKS(LONG_PRESS_MS)) {
             long_press = true;
-            restart_for_setup();
+            long_button_action();
         }
     } else if (pressed) {
         if (!long_press) {
-            restart_for_mode(s_settings.run_mode == SETTINGS_RUN_USB
-                ? SETTINGS_RUN_NETWORK : SETTINGS_RUN_USB);
+            short_button_action();
         }
         pressed = false;
     }
@@ -150,12 +333,22 @@ void app_main(void)
         ESP_ERROR_CHECK(err);
     }
     ESP_ERROR_CHECK(settings_load(&s_settings));
+#if CONFIG_USB_WIFI_LARGE_FONT
+    if (s_settings.force_ap) {
+        s_ui_screen = UI_SETUP_AP;
+    }
+#endif
     ESP_ERROR_CHECK(display_init());
     gpio_set_direction(BOOT_BUTTON_GPIO, GPIO_MODE_INPUT);
     gpio_set_pull_mode(BOOT_BUTTON_GPIO, GPIO_PULLUP_ONLY);
 
+#if CONFIG_USB_WIFI_LARGE_FONT
+    display_write_line(0, "USB-WIFI", DISPLAY_COLOR_WHITE);
+    display_write_line(2, "PREPARING FAT", DISPLAY_COLOR_YELLOW);
+#else
     display_write_line(0, "USB WIFI DRIVE", DISPLAY_COLOR_CYAN);
     display_write_line(3, "PREPARING FAT", DISPLAY_COLOR_YELLOW);
+#endif
     display_present();
     err = storage_init(&s_settings);
     if (err != ESP_OK) {
