@@ -53,6 +53,20 @@ idf.py -p /dev/ttyACM0 flash
 
 The flash map contains two 1.5 MB OTA application slots and an 8 KB OTA selection partition. The internal storage partition remains at offset `0x310000` with size `0xCF0000` bytes. Do not use a partition table for a different flash size without adjusting `partitions.csv`.
 
+## Display font generation
+
+The optional `USB_WIFI_LARGE_FONT` display uses the ZX Cyr 6x8 font at 4x scale, rotated 90 degrees anticlockwise into 13 columns and 5 rows. Its byte encoding follows FlashFloppy's reduced Cyrillic set: ASCII at `0x20-0x7E`, 64 Russian letters in KOI8-R order at `0xC0-0xFF`, and a hollow-square fallback at `0x7F`. Each glyph is eight uncompressed row bytes. The option is disabled by default until the five-row status layout is defined.
+
+Regenerate the editable KOI8-R PNG from the retro-tools source, then regenerate the C table:
+
+```bash
+python tools/mk_zx_font.py prepare "/path/to/ZX Cyr 6x8px.ttf.files" \
+    fonts/zx-cyr-6x8-koi8.png
+python tools/mk_zx_font.py generate fonts/zx-cyr-6x8-koi8.png main/zx_font.c
+```
+
+The generator uses only the Python standard library. Edit the 32-by-8-cell PNG to change glyphs; the generate step validates all assigned cells and rejects unexpected unassigned ink.
+
 ## Initial Wi-Fi setup
 
 1. Power the device. With no saved station credentials, or after a long BOOT press, it starts the WPA2-protected AP `ESP32-USB-WiFi` with password `usbwifi123`.

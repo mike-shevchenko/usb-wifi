@@ -22,4 +22,10 @@ menu "USB Wi-Fi Drive"
         range 400 40000
         default 20000
 
+    config USB_WIFI_LARGE_FONT
+        bool "Landscape 13x5 ZX Cyrillic display"
+        default n
+        help
+            Rotate the ST7789 90 degrees anticlockwise and draw 6x8 KOI8-R glyphs at 4x scale.
+
 endmenu

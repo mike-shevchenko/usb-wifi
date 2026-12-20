@@ -8,6 +8,7 @@ idf_component_register(
         "storage.c"
         "webdav.c"
         "write_queue.c"
+        "zx_font.c"
     INCLUDE_DIRS "."
     PRIV_REQUIRES
         app_update

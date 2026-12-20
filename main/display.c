@@ -10,11 +10,20 @@
 #include "esp_lcd_panel_st7789.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
+#include "zx_font.h"
 
+#if CONFIG_USB_WIFI_LARGE_FONT
+#define LCD_WIDTH 320
+#define LCD_HEIGHT 172
+#define LCD_LINE_HEIGHT 32
+#define LCD_GLYPH_HEIGHT 32
+#define LCD_SCALE 4
+#else
 #define LCD_WIDTH 172
 #define LCD_HEIGHT 320
 #define LCD_LINE_HEIGHT 16
 #define LCD_GLYPH_HEIGHT 14
+#endif
 #define LCD_PIN_MOSI 45
 #define LCD_PIN_SCLK 40
 #define LCD_PIN_CS 42
@@ -25,6 +34,7 @@
 static esp_lcd_panel_handle_t s_panel;
 static uint16_t s_framebuffer[LCD_WIDTH * LCD_HEIGHT];
 
+#if !CONFIG_USB_WIFI_LARGE_FONT
 static const uint8_t kLetters[26][5] = {
     {0x7E, 0x11, 0x11, 0x11, 0x7E}, {0x7F, 0x49, 0x49, 0x49, 0x36},
     {0x3E, 0x41, 0x41, 0x41, 0x22}, {0x7F, 0x41, 0x41, 0x22, 0x1C},
@@ -90,6 +100,7 @@ static void get_glyph(char character, uint8_t glyph[5])
         memcpy(glyph, columns, 5);
     }
 }
+#endif
 
 esp_err_t display_init(void)
 {
@@ -133,7 +144,13 @@ esp_err_t display_init(void)
     esp_lcd_panel_reset(s_panel);
     esp_lcd_panel_init(s_panel);
     esp_lcd_panel_invert_color(s_panel, true);
+#if CONFIG_USB_WIFI_LARGE_FONT
+    esp_lcd_panel_swap_xy(s_panel, true);
+    esp_lcd_panel_mirror(s_panel, true, false);
+    esp_lcd_panel_set_gap(s_panel, 0, 34);
+#else
     esp_lcd_panel_set_gap(s_panel, 34, 0);
+#endif
     esp_lcd_panel_disp_on_off(s_panel, true);
 
     gpio_set_direction(LCD_PIN_BACKLIGHT, GPIO_MODE_OUTPUT);
@@ -157,6 +174,29 @@ void display_write_line(int line, const char *text, uint16_t color)
     memset(line_pixels, 0, LCD_WIDTH * LCD_GLYPH_HEIGHT * sizeof(*line_pixels));
     const uint16_t foreground = __builtin_bswap16(color);
     size_t length = strlen(text);
+#if CONFIG_USB_WIFI_LARGE_FONT
+    if (length > LCD_WIDTH / (ZX_FONT_WIDTH * LCD_SCALE)) {
+        length = LCD_WIDTH / (ZX_FONT_WIDTH * LCD_SCALE);
+    }
+    for (size_t character = 0; character < length; ++character) {
+        const uint8_t *glyph = zx_font_glyph((uint8_t)text[character]);
+        const int x_origin = character * ZX_FONT_WIDTH * LCD_SCALE;
+        for (int row = 0; row < ZX_FONT_HEIGHT; ++row) {
+            for (int column = 0; column < ZX_FONT_WIDTH; ++column) {
+                if (!(glyph[row] & (1U << (ZX_FONT_WIDTH - 1 - column)))) {
+                    continue;
+                }
+                for (int dy = 0; dy < LCD_SCALE; ++dy) {
+                    for (int dx = 0; dx < LCD_SCALE; ++dx) {
+                        int x = x_origin + column * LCD_SCALE + dx;
+                        int y = row * LCD_SCALE + dy;
+                        line_pixels[y * LCD_WIDTH + x] = foreground;
+                    }
+                }
+            }
+        }
+    }
+#else
     if (length > 15) {
         length = 15;
     }
@@ -179,6 +219,7 @@ void display_write_line(int line, const char *text, uint16_t color)
             }
         }
     }
+#endif
 }
 
 void display_present(void)
