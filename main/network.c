@@ -338,7 +338,8 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         "\"wl_write\":[%" PRIu32 ",%" PRIu32 ",%llu],"
         "\"wl_erase\":[%" PRIu32 ",%" PRIu32 ",%llu],"
         "\"write_queue\":[%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32
-        ",%" PRIu32 ",%" PRIu32 "],"
+        ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 "],"
+        "\"queue_read_lock\":[%" PRIu32 ",%" PRIu32 ",%llu],"
         "\"usb_idle_ms\":%s},"
         "\"firmware\":{\"version\":\"%s\",\"running\":\"%s\","
         "\"update_pending\":%s,\"restart_pending\":%s,\"received\":%u,"
@@ -372,7 +373,9 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         (unsigned long long)metrics.wl_erase.total_us,
         metrics.queue_count, metrics.queue_high_water, metrics.queue_flushed,
         metrics.queue_errors, metrics.queue_last_error, metrics.queue_batches,
-        metrics.queue_full_pages, usb_idle,
+        metrics.queue_full_pages, metrics.queue_full_events,
+        metrics.queue_read_lock.count, metrics.queue_read_lock.max_us,
+        (unsigned long long)metrics.queue_read_lock.total_us, usb_idle,
         ota_status.version, ota_status.running, ota_status.pending ? "true" : "false",
         ota_status.restart_pending ? "true" : "false", (unsigned)ota_status.received,
         (unsigned)ota_status.total, ota_status.target, ota_status.error);

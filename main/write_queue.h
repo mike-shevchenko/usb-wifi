@@ -15,6 +15,10 @@ typedef struct {
     uint32_t last_error;
     uint32_t batches;
     uint32_t full_pages;
+    uint32_t full_events;
+    uint32_t read_lock_count;
+    uint32_t read_lock_max_us;
+    uint64_t read_lock_total_us;
 } write_queue_stats_t;
 
 esp_err_t write_queue_init(wl_handle_t handle, sdmmc_card_t *card);

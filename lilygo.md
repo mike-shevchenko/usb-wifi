@@ -33,9 +33,9 @@ Add an ST7735 display driver and a board-specific layout. In landscape orientati
 
 ### Write buffering
 
-The current 4096-sector queue consumes 2 MB and is allocated specifically from PSRAM in `main/write_queue.c`. On the LILYGO it will fail to initialize, leaving synchronous writes that work for ordinary PC use but reintroduce Gotek read starvation under demanding workloads.
+The current 8192-sector queue consumes 4 MB and allocates its data and metadata from PSRAM in `main/write_queue.c`. On the LILYGO these allocations will fail, leaving synchronous writes that work for ordinary PC use but reintroduce Gotek read starvation under demanding workloads.
 
-The current Waveshare memory map leaves about 71 KB of static DIRAM. The smaller LILYGO framebuffer frees another 84,480 bytes, giving roughly 150 KB of potential static headroom before configuration and runtime differences. A smaller internal-SRAM queue is feasible, but it cannot absorb the approximately 2 MB bursts observed in successful Gotek tests. Full Gotek latency parity may require a flash-backed spool or a materially different flushing strategy rather than a simple queue resize.
+The current Waveshare memory map leaves about 101 KB of static DIRAM. The smaller LILYGO framebuffer frees another 84,480 bytes, giving roughly 184 KB of potential static headroom before configuration and runtime differences. A smaller internal-SRAM queue is feasible, but it cannot absorb the approximately 2 MB bursts observed in successful Gotek tests. Full Gotek latency parity may require a flash-backed spool or a materially different flushing strategy rather than a simple queue resize.
 
 ## Estimate
 

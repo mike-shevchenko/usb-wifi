@@ -781,6 +781,10 @@ void storage_get_metrics(storage_metrics_t *metrics)
     metrics->queue_last_error = stats.last_error;
     metrics->queue_batches = stats.batches;
     metrics->queue_full_pages = stats.full_pages;
+    metrics->queue_full_events = stats.full_events;
+    metrics->queue_read_lock.count = stats.read_lock_count;
+    metrics->queue_read_lock.max_us = stats.read_lock_max_us;
+    metrics->queue_read_lock.total_us = stats.read_lock_total_us;
 }
 
 void storage_note_changed(void)

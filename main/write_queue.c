@@ -10,7 +10,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
-#define QUEUE_SECTORS 4096
+#define QUEUE_SECTORS 8192
 #define QUEUE_SECTOR_SIZE 512
 #define QUEUE_PAGE_SECTORS 8
 #define QUEUE_PAGE_SIZE (QUEUE_PAGE_SECTORS * QUEUE_SECTOR_SIZE)
@@ -27,7 +27,7 @@ typedef struct {
     bool flushing;
 } queue_entry_t;
 
-static queue_entry_t s_entries[QUEUE_SECTORS];
+static queue_entry_t *s_entries;
 static uint8_t *s_data;
 static DMA_ATTR uint8_t s_flush_data[QUEUE_PAGE_SIZE];
 static wl_handle_t s_handle = WL_INVALID_HANDLE;
@@ -42,6 +42,10 @@ static uint32_t s_high_water;
 static uint32_t s_flushed;
 static uint32_t s_batches;
 static uint32_t s_full_pages;
+static uint32_t s_full_events;
+static uint32_t s_read_lock_count;
+static uint32_t s_read_lock_max_us;
+static uint64_t s_read_lock_total_us;
 static uint32_t s_errors;
 static esp_err_t s_last_error;
 static esp_err_t s_pending_error;
@@ -116,6 +120,18 @@ static bool read_overlay(uint32_t lba, uint8_t *buffer)
     return found;
 }
 
+static void record_read_lock_wait(int64_t started)
+{
+    uint32_t elapsed = (uint32_t)(esp_timer_get_time() - started);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    ++s_read_lock_count;
+    s_read_lock_total_us += elapsed;
+    if (elapsed > s_read_lock_max_us) {
+        s_read_lock_max_us = elapsed;
+    }
+    xSemaphoreGive(s_lock);
+}
+
 esp_err_t write_queue_read(uint32_t lba, void *buffer, uint32_t sectors)
 {
     touch_host_activity();
@@ -129,7 +145,9 @@ esp_err_t write_queue_read(uint32_t lba, void *buffer, uint32_t sectors)
             output += QUEUE_SECTOR_SIZE;
             continue;
         }
+        int64_t lock_started = esp_timer_get_time();
         xSemaphoreTake(s_medium_lock, portMAX_DELAY);
+        record_read_lock_wait(lock_started);
         if (s_card) {
             error = sdmmc_read_sectors(s_card, output, lba + sector, 1);
         } else {
@@ -169,6 +187,9 @@ static esp_err_t accept_sector(uint32_t lba, const uint8_t *data)
         memcpy(entry_data(s_tail), data, QUEUE_SECTOR_SIZE);
         s_tail = (s_tail + 1) % QUEUE_SECTORS;
         ++s_count;
+        if (s_count == QUEUE_SECTORS) {
+            ++s_full_events;
+        }
         if (s_count > s_high_water) {
             s_high_water = s_count;
         }
@@ -361,6 +382,10 @@ void write_queue_get_stats(write_queue_stats_t *stats)
     stats->last_error = (uint32_t)s_last_error;
     stats->batches = s_batches;
     stats->full_pages = s_full_pages;
+    stats->full_events = s_full_events;
+    stats->read_lock_count = s_read_lock_count;
+    stats->read_lock_max_us = s_read_lock_max_us;
+    stats->read_lock_total_us = s_read_lock_total_us;
     xSemaphoreGive(s_lock);
 }
 
@@ -371,11 +396,18 @@ esp_err_t write_queue_init(wl_handle_t handle, sdmmc_card_t *card)
     }
     s_handle = handle;
     s_card = card;
+    size_t entries_size = (size_t)QUEUE_SECTORS * sizeof(*s_entries);
+    s_entries = heap_caps_malloc(entries_size, MALLOC_CAP_SPIRAM);
     s_data = heap_caps_malloc((size_t)QUEUE_SECTORS * QUEUE_SECTOR_SIZE,
         MALLOC_CAP_SPIRAM);
-    if (!s_data) {
+    if (!s_entries || !s_data) {
+        heap_caps_free(s_entries);
+        heap_caps_free(s_data);
+        s_entries = NULL;
+        s_data = NULL;
         return ESP_ERR_NO_MEM;
     }
+    memset(s_entries, 0, entries_size);
     s_lock = xSemaphoreCreateMutex();
     s_medium_lock = xSemaphoreCreateMutex();
     s_wakeup = xSemaphoreCreateBinary();
