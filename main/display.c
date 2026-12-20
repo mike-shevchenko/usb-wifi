@@ -263,6 +263,43 @@ void display_write_span(int line, int column, const char *text, uint16_t color)
 #endif
 }
 
+void display_write_scrolling(int line, const char *text, uint32_t offset, uint16_t color)
+{
+#if CONFIG_USB_WIFI_LARGE_FONT
+    if (!s_panel || line < 0 || line >= LCD_HEIGHT / LCD_LINE_HEIGHT) {
+        return;
+    }
+    size_t length = strlen(text);
+    if (length == 0) {
+        return;
+    }
+    uint16_t *line_pixels = s_framebuffer + line * LCD_LINE_HEIGHT * LCD_WIDTH +
+        LCD_TEXT_Y * LCD_WIDTH + LCD_TEXT_X;
+    memset(line_pixels, 0, LCD_TEXT_WIDTH * LCD_GLYPH_HEIGHT * sizeof(*line_pixels));
+    const uint16_t foreground = __builtin_bswap16(color);
+    size_t period = (length + 2) * ZX_FONT_WIDTH * LCD_SCALE;
+    for (int y = 0; y < LCD_GLYPH_HEIGHT; ++y) {
+        for (int x = 0; x < LCD_TEXT_WIDTH; ++x) {
+            size_t source = (x + offset) % period;
+            size_t character = source / (ZX_FONT_WIDTH * LCD_SCALE);
+            if (character >= length) {
+                continue;
+            }
+            const uint8_t *glyph = zx_font_glyph((uint8_t)text[character]);
+            int column = source % (ZX_FONT_WIDTH * LCD_SCALE) / LCD_SCALE;
+            if (glyph[y / LCD_SCALE] & (1U << (ZX_FONT_WIDTH - 1 - column))) {
+                line_pixels[y * LCD_WIDTH + x] = foreground;
+            }
+        }
+    }
+#else
+    (void)line;
+    (void)text;
+    (void)offset;
+    (void)color;
+#endif
+}
+
 void display_write_inverted(int line, const char *text, uint16_t color, int columns)
 {
 #if CONFIG_USB_WIFI_LARGE_FONT

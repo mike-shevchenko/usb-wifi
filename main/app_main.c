@@ -23,12 +23,14 @@ static settings_t s_settings;
 #if CONFIG_USB_WIFI_LARGE_FONT
 typedef enum {
     UI_MAIN,
-    UI_HELP,
+    UI_MENU,
+    UI_INFO,
     UI_SETUP_AP,
 } ui_screen_t;
 
 static ui_screen_t s_ui_screen;
 static int s_menu_selection;
+static uint32_t s_scroll_offset;
 #endif
 
 #if !CONFIG_USB_WIFI_LARGE_FONT
@@ -136,10 +138,10 @@ static void format_ip(char *output, size_t size, const char *address)
 static void show_main_screen(void)
 {
     char line[32];
-    display_write_line(0, " ^ HELP/ACT", DISPLAY_COLOR_GRAY);
+    display_write_line(0, " ^ MENU/ACT", DISPLAY_COLOR_GRAY);
     display_write_line(1, "USB-WIFI", DISPLAY_COLOR_WHITE);
-    display_write_span(1, 9, s_settings.run_mode == SETTINGS_RUN_USB ? "EJCT" : "PLUG",
-        DISPLAY_COLOR_GREEN);
+    display_write_span(1, 9, s_settings.run_mode == SETTINGS_RUN_USB ? "PLUG" : "EJCT",
+        s_settings.run_mode == SETTINGS_RUN_USB ? DISPLAY_COLOR_GREEN : DISPLAY_COLOR_BLUE);
 
     display_write_line(2, "", DISPLAY_COLOR_GRAY);
     display_write_span(2, 0, storage_fat_name(), DISPLAY_COLOR_CYAN);
@@ -161,31 +163,44 @@ static void show_main_screen(void)
     }
 }
 
-static void show_help_screen(void)
+static void show_menu_screen(void)
 {
-    const char *items[3] = {
+    const char *items[4] = {
         "RETURN",
         "SET UP AP",
         s_settings.run_mode == SETTINGS_RUN_USB ? "EJECT" : "PLUG IN",
+        "HELP",
     };
     display_write_line(0, " ^ HOLD: ACT", DISPLAY_COLOR_GRAY);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < 4; ++i) {
         if (i == s_menu_selection) {
             display_write_inverted(i + 1, items[i], DISPLAY_COLOR_YELLOW, 9);
         } else {
             display_write_line(i + 1, items[i], DISPLAY_COLOR_YELLOW);
         }
     }
-    display_write_line(4, "IP/__control", DISPLAY_COLOR_GRAY);
     display_draw_project_qr();
+}
+
+static void show_info_screen(void)
+{
+    static const char museum[] =
+        "\xeb\xe9\xe2\xe5\xf2-\xed\xf5\xfa\xe5\xea, \xed\xf5\xf2\xef\xed";
+    display_write_line(0, " ^ RETURN", DISPLAY_COLOR_GRAY);
+    display_write_line(1, "\\\\192.168.4.1", DISPLAY_COLOR_CYAN);
+    display_write_line(2, "IP/plug-in", DISPLAY_COLOR_GRAY);
+    display_write_line(3, "IP/eject", DISPLAY_COLOR_GRAY);
+    display_write_scrolling(4, museum, s_scroll_offset, DISPLAY_COLOR_GRAY);
 }
 
 static void show_setup_ap_screen(void)
 {
+    char line[32];
     display_write_line(0, " ^ RETURN", DISPLAY_COLOR_GRAY);
-    display_write_line(1, "AP SETUP", DISPLAY_COLOR_YELLOW);
-    display_write_line(2, "192.168.4.1", DISPLAY_COLOR_CYAN);
-    display_write_line(3, network_ap_ssid(), DISPLAY_COLOR_GREEN);
+    display_write_line(1, "192.168.4.1", DISPLAY_COLOR_CYAN);
+    display_write_line(2, network_ap_ssid(), DISPLAY_COLOR_GREEN);
+    snprintf(line, sizeof(line), "PW: %s", CONFIG_USB_WIFI_AP_PASSWORD);
+    display_write_line(3, line, DISPLAY_COLOR_CYAN);
     display_write_line(4, "IP/__config", DISPLAY_COLOR_GRAY);
 }
 
@@ -195,17 +210,25 @@ static void show_status(void)
     char current[192];
     char address[16];
     network_ip_address(address, sizeof(address));
-    snprintf(current, sizeof(current), "%d|%d|%d|%s|%s|%s|%d|%d|%d|%" PRIu64 "|%s",
+    if (s_ui_screen == UI_INFO) {
+        s_scroll_offset = (s_scroll_offset + 1) % 480;
+    } else {
+        s_scroll_offset = 0;
+    }
+    snprintf(current, sizeof(current), "%d|%d|%d|%s|%s|%s|%d|%d|%d|%" PRIu64 "|%s|%u",
         s_ui_screen, s_menu_selection, s_settings.run_mode, storage_error(),
         network_state_text(), address, network_station_connected(), network_ap_active(),
-        network_disconnect_reason(), storage_capacity_bytes(), network_ap_ssid());
+        network_disconnect_reason(), storage_capacity_bytes(), network_ap_ssid(),
+        (unsigned)s_scroll_offset);
     if (strcmp(previous, current) == 0) {
         return;
     }
     strlcpy(previous, current, sizeof(previous));
     display_clear();
-    if (s_ui_screen == UI_HELP) {
-        show_help_screen();
+    if (s_ui_screen == UI_MENU) {
+        show_menu_screen();
+    } else if (s_ui_screen == UI_INFO) {
+        show_info_screen();
     } else if (s_ui_screen == UI_SETUP_AP) {
         show_setup_ap_screen();
     } else {
@@ -260,10 +283,12 @@ static void short_button_action(void)
 #if CONFIG_USB_WIFI_LARGE_FONT
     if (s_ui_screen == UI_SETUP_AP) {
         restart_for_mode(s_settings.run_mode);
-    } else if (s_ui_screen == UI_HELP) {
-        s_menu_selection = (s_menu_selection + 1) % 3;
+    } else if (s_ui_screen == UI_INFO) {
+        s_ui_screen = UI_MENU;
+    } else if (s_ui_screen == UI_MENU) {
+        s_menu_selection = (s_menu_selection + 1) % 4;
     } else {
-        s_ui_screen = UI_HELP;
+        s_ui_screen = UI_MENU;
         s_menu_selection = 0;
     }
 #else
@@ -275,13 +300,16 @@ static void short_button_action(void)
 static void long_button_action(void)
 {
 #if CONFIG_USB_WIFI_LARGE_FONT
-    if (s_ui_screen == UI_SETUP_AP) {
+    if (s_ui_screen == UI_SETUP_AP || s_ui_screen == UI_INFO) {
         return;
     }
-    if (s_ui_screen == UI_HELP && s_menu_selection == 0) {
+    if (s_ui_screen == UI_MENU && s_menu_selection == 0) {
         s_ui_screen = UI_MAIN;
-    } else if (s_ui_screen == UI_HELP && s_menu_selection == 1) {
+    } else if (s_ui_screen == UI_MENU && s_menu_selection == 1) {
         restart_for_setup();
+    } else if (s_ui_screen == UI_MENU && s_menu_selection == 3) {
+        s_ui_screen = UI_INFO;
+        s_scroll_offset = 0;
     } else {
         restart_for_mode(s_settings.run_mode == SETTINGS_RUN_USB
             ? SETTINGS_RUN_NETWORK : SETTINGS_RUN_USB);

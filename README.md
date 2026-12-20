@@ -55,9 +55,9 @@ The flash map contains two 1.5 MB OTA application slots and an 8 KB OTA selectio
 
 ## Display font generation
 
-The default `USB_WIFI_LARGE_FONT` display uses the ZX Cyr 6x8 font at 4x scale in landscape orientation, with a centered grid of 13 columns and 5 rows. Its byte encoding follows FlashFloppy's reduced Cyrillic set: ASCII at `0x20-0x7E`, 64 Russian letters in KOI8-R order at `0xC0-0xFF`, and a hollow-square fallback at `0x7F`. Each glyph is eight uncompressed row bytes. The main screen shows the action, storage parameters, network state, and IP or error. Short BOOT opens Help/Act; BOOT hold performs the main action. Help uses short presses to cycle and a hold to activate, with RETURN selected by default. Leaving explicit Setup AP restarts in station mode. The legacy portrait layout remains available by disabling `USB_WIFI_LARGE_FONT`.
+The default `USB_WIFI_LARGE_FONT` display uses the ZX Cyr 6x8 font at 4x scale in landscape orientation, with a centered grid of 13 columns and 5 rows. Its byte encoding follows FlashFloppy's reduced Cyrillic set: ASCII at `0x20-0x7E`, 64 Russian letters in KOI8-R order at `0xC0-0xFF`, and a hollow-square fallback at `0x7F`. Each glyph is eight uncompressed row bytes. The main screen shows current PLUG/EJCT state, storage parameters, network state, and IP or error. Short BOOT opens MENU; BOOT hold changes the drive state. MENU uses short presses to cycle through RETURN, SET UP AP, the state action, and HELP, with a hold to activate. HELP shows manual Explorer and browser paths plus a scrolling KOI8-R museum credit. Leaving explicit AP SETUP restarts in station mode. The legacy portrait layout remains available by disabling `USB_WIFI_LARGE_FONT`.
 
-Help/Act also shows a version-2-L QR code using 3x3-pixel modules. It encodes `HTTP://MUSEUM.COMPUTER/RE/USB-WIFI` in uppercase alphanumeric mode; the lowercase byte form would not fit version 2. Regenerate its packed C data from the editable 33x33 PNG with:
+MENU also shows a version-2-L QR code using 3x3-pixel modules. It encodes `HTTP://MUSEUM.COMPUTER/RE/USB-WIFI` in uppercase alphanumeric mode; the lowercase byte form would not fit version 2. Regenerate its packed C data from the editable 33x33 PNG with:
 
 ```bash
 python tools/mk_project_qr.py fonts/project-qr.png main/project_qr.c
@@ -83,7 +83,7 @@ The generator uses only the Python standard library. Edit the 32-by-8-cell PNG t
 
 If station connection fails repeatedly, the device opens the setup AP while continuing to retry the saved station. The AP base name and password can be changed at build time under `idf.py menuconfig` in **USB Wi-Fi Drive**; the four-decimal suffix is appended automatically. Station credentials are stored in NVS, not in the source tree.
 
-The second physical button is RESET. In the landscape UI, short BOOT opens Help/Act and BOOT hold performs the displayed action; Help uses short presses to cycle and a hold to activate. In the legacy UI, short BOOT switches USB/WebDAV modes and holding BOOT for three seconds restarts into setup AP mode. All of these operations also have remote equivalents.
+The second physical button is RESET. In the landscape UI, short BOOT opens MENU and a one-second BOOT hold changes the drive state; MENU uses short presses to cycle and a hold to activate. In the legacy UI, short BOOT switches USB/WebDAV modes and holding BOOT for three seconds restarts into setup AP mode. All of these operations also have remote equivalents.
 
 ## Windows Explorer
 
