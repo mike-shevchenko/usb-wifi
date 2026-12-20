@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "sdmmc_cmd.h"
 #include "wear_levelling.h"
 
 typedef struct {
@@ -16,7 +17,7 @@ typedef struct {
     uint32_t full_pages;
 } write_queue_stats_t;
 
-esp_err_t write_queue_init(wl_handle_t handle);
+esp_err_t write_queue_init(wl_handle_t handle, sdmmc_card_t *card);
 esp_err_t write_queue_read(uint32_t lba, void *buffer, uint32_t sectors);
 esp_err_t write_queue_write(uint32_t lba, const void *buffer, uint32_t sectors);
 esp_err_t write_queue_take_error(void);

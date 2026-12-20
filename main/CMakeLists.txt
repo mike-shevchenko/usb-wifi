@@ -33,6 +33,8 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE
     "-Wl,--wrap=f_read"
     "-Wl,--wrap=f_write"
     "-Wl,--wrap=ff_mutex_take"
+    "-Wl,--wrap=sdmmc_read_sectors"
+    "-Wl,--wrap=sdmmc_write_sectors"
     "-Wl,--wrap=tud_msc_read10_cb"
     "-Wl,--wrap=tud_msc_write10_cb"
     "-Wl,--wrap=tinyusb_msc_storage_mount"

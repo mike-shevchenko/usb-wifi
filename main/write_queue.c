@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "esp_heap_caps.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -28,8 +29,9 @@ typedef struct {
 
 static queue_entry_t s_entries[QUEUE_SECTORS];
 static uint8_t *s_data;
-static uint8_t s_flush_data[QUEUE_PAGE_SIZE];
+static DMA_ATTR uint8_t s_flush_data[QUEUE_PAGE_SIZE];
 static wl_handle_t s_handle = WL_INVALID_HANDLE;
+static sdmmc_card_t *s_card;
 static SemaphoreHandle_t s_lock;
 static SemaphoreHandle_t s_medium_lock;
 static SemaphoreHandle_t s_wakeup;
@@ -128,8 +130,12 @@ esp_err_t write_queue_read(uint32_t lba, void *buffer, uint32_t sectors)
             continue;
         }
         xSemaphoreTake(s_medium_lock, portMAX_DELAY);
-        error = wl_read(s_handle, (size_t)(lba + sector) * QUEUE_SECTOR_SIZE,
-            output, QUEUE_SECTOR_SIZE);
+        if (s_card) {
+            error = sdmmc_read_sectors(s_card, output, lba + sector, 1);
+        } else {
+            error = wl_read(s_handle, (size_t)(lba + sector) * QUEUE_SECTOR_SIZE,
+                output, QUEUE_SECTOR_SIZE);
+        }
         xSemaphoreGive(s_medium_lock);
         if (error != ESP_OK) {
             return error;
@@ -269,9 +275,14 @@ static void flush_batch(uint32_t lba, uint32_t sectors)
     size_t address = (size_t)lba * QUEUE_SECTOR_SIZE;
     size_t size = (size_t)sectors * QUEUE_SECTOR_SIZE;
     xSemaphoreTake(s_medium_lock, portMAX_DELAY);
-    esp_err_t error = wl_erase_range(s_handle, address, size);
-    if (error == ESP_OK) {
-        error = wl_write(s_handle, address, s_flush_data, size);
+    esp_err_t error;
+    if (s_card) {
+        error = sdmmc_write_sectors(s_card, s_flush_data, lba, sectors);
+    } else {
+        error = wl_erase_range(s_handle, address, size);
+        if (error == ESP_OK) {
+            error = wl_write(s_handle, address, s_flush_data, size);
+        }
     }
     complete_flush(error, sectors);
     xSemaphoreGive(s_medium_lock);
@@ -353,12 +364,13 @@ void write_queue_get_stats(write_queue_stats_t *stats)
     xSemaphoreGive(s_lock);
 }
 
-esp_err_t write_queue_init(wl_handle_t handle)
+esp_err_t write_queue_init(wl_handle_t handle, sdmmc_card_t *card)
 {
     if (s_ready) {
         return ESP_OK;
     }
     s_handle = handle;
+    s_card = card;
     s_data = heap_caps_malloc((size_t)QUEUE_SECTORS * QUEUE_SECTOR_SIZE,
         MALLOC_CAP_SPIRAM);
     if (!s_data) {
@@ -378,7 +390,8 @@ esp_err_t write_queue_init(wl_handle_t handle)
         return ESP_ERR_NO_MEM;
     }
     s_ready = true;
-    ESP_LOGI(kTag, "Owned write queue: %u sectors, %u bytes in PSRAM",
-        QUEUE_SECTORS, QUEUE_SECTORS * QUEUE_SECTOR_SIZE);
+    ESP_LOGI(kTag, "Owned write queue for %s: %u sectors, %u bytes in PSRAM",
+        s_card ? "SD card" : "internal flash", QUEUE_SECTORS,
+        QUEUE_SECTORS * QUEUE_SECTOR_SIZE);
     return ESP_OK;
 }

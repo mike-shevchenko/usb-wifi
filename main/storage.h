@@ -21,6 +21,8 @@ typedef struct {
     storage_io_metric_t fat_read;
     storage_io_metric_t fat_write;
     storage_io_metric_t fat_lock;
+    storage_io_metric_t sd_read;
+    storage_io_metric_t sd_write;
     storage_io_metric_t wl_read;
     storage_io_metric_t wl_write;
     storage_io_metric_t wl_erase;

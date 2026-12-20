@@ -192,6 +192,29 @@ int __wrap_ff_mutex_take(int volume)
     return result;
 }
 
+esp_err_t __real_sdmmc_read_sectors(sdmmc_card_t *card, void *buffer,
+    size_t start_sector, size_t sector_count);
+esp_err_t __real_sdmmc_write_sectors(sdmmc_card_t *card, const void *buffer,
+    size_t start_sector, size_t sector_count);
+
+esp_err_t __wrap_sdmmc_read_sectors(sdmmc_card_t *card, void *buffer,
+    size_t start_sector, size_t sector_count)
+{
+    int64_t started = esp_timer_get_time();
+    esp_err_t result = __real_sdmmc_read_sectors(card, buffer, start_sector, sector_count);
+    record_metric(&s_metrics.sd_read, started);
+    return result;
+}
+
+esp_err_t __wrap_sdmmc_write_sectors(sdmmc_card_t *card, const void *buffer,
+    size_t start_sector, size_t sector_count)
+{
+    int64_t started = esp_timer_get_time();
+    esp_err_t result = __real_sdmmc_write_sectors(card, buffer, start_sector, sector_count);
+    record_metric(&s_metrics.sd_write, started);
+    return result;
+}
+
 static esp_err_t usb_read(uint32_t lba, uint32_t offset, void *buffer, uint32_t size)
 {
     if (!s_ready || !s_usb_exposed || !tinyusb_msc_storage_in_use_by_usb_host()) {
@@ -203,17 +226,17 @@ static esp_err_t usb_read(uint32_t lba, uint32_t offset, void *buffer, uint32_t 
     if (offset >= sector_size || size == 0 || address + size > capacity) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (s_is_sd) {
-        if (offset != 0 || size % sector_size != 0) {
-            return ESP_ERR_INVALID_ARG;
-        }
-        return sdmmc_read_sectors(s_card, buffer, lba, size / sector_size);
-    }
     if (s_write_queue) {
         if (offset != 0 || size % sector_size != 0) {
             return ESP_ERR_INVALID_ARG;
         }
         return write_queue_read(lba, buffer, size / sector_size);
+    }
+    if (s_is_sd) {
+        if (offset != 0 || size % sector_size != 0) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        return sdmmc_read_sectors(s_card, buffer, lba, size / sector_size);
     }
     return wl_read(s_wl_handle, address, buffer, size);
 }
@@ -229,11 +252,11 @@ static esp_err_t usb_write(uint32_t lba, uint32_t offset, const void *buffer, ui
     if (offset != 0 || size == 0 || size % sector_size != 0 || address + size > capacity) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (s_is_sd) {
-        return sdmmc_write_sectors(s_card, buffer, lba, size / sector_size);
-    }
     if (s_write_queue) {
         return write_queue_write(lba, buffer, size / sector_size);
+    }
+    if (s_is_sd) {
+        return sdmmc_write_sectors(s_card, buffer, lba, size / sector_size);
     }
     esp_err_t err = wl_erase_range(s_wl_handle, address, size);
     if (err == ESP_OK) {
@@ -622,13 +645,11 @@ esp_err_t storage_expose_usb(void)
         return err;
     }
 
-    if (!s_is_sd) {
-        esp_err_t queue_err = write_queue_init(s_wl_handle);
-        s_write_queue = queue_err == ESP_OK;
-        if (queue_err != ESP_OK) {
-            ESP_LOGW(kTag, "PSRAM write queue unavailable: %s; using synchronous writes",
-                esp_err_to_name(queue_err));
-        }
+    esp_err_t queue_err = write_queue_init(s_wl_handle, s_card);
+    s_write_queue = queue_err == ESP_OK;
+    if (queue_err != ESP_OK) {
+        ESP_LOGW(kTag, "PSRAM write queue unavailable: %s; using synchronous writes",
+            esp_err_to_name(queue_err));
     }
 
     const tinyusb_config_t config = {

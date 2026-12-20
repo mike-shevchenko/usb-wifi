@@ -318,6 +318,8 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         "\"fat_read\":[%" PRIu32 ",%" PRIu32 ",%llu],"
         "\"fat_write\":[%" PRIu32 ",%" PRIu32 ",%llu],"
         "\"fat_lock\":[%" PRIu32 ",%" PRIu32 ",%llu],"
+        "\"sd_read\":[%" PRIu32 ",%" PRIu32 ",%llu],"
+        "\"sd_write\":[%" PRIu32 ",%" PRIu32 ",%llu],"
         "\"wl_read\":[%" PRIu32 ",%" PRIu32 ",%llu],"
         "\"wl_write\":[%" PRIu32 ",%" PRIu32 ",%llu],"
         "\"wl_erase\":[%" PRIu32 ",%" PRIu32 ",%llu],"
@@ -344,6 +346,10 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         (unsigned long long)metrics.fat_write.total_us,
         metrics.fat_lock.count, metrics.fat_lock.max_us,
         (unsigned long long)metrics.fat_lock.total_us,
+        metrics.sd_read.count, metrics.sd_read.max_us,
+        (unsigned long long)metrics.sd_read.total_us,
+        metrics.sd_write.count, metrics.sd_write.max_us,
+        (unsigned long long)metrics.sd_write.total_us,
         metrics.wl_read.count, metrics.wl_read.max_us,
         (unsigned long long)metrics.wl_read.total_us,
         metrics.wl_write.count, metrics.wl_write.max_us,
