@@ -68,7 +68,7 @@ static void show_status(void)
     display_write_line(8, address, DISPLAY_COLOR_CYAN);
     if (network_ap_active()) {
         display_write_line(9, network_ap_ssid(), DISPLAY_COLOR_WHITE);
-        display_write_line(10, "CFG: /__CONFIG", DISPLAY_COLOR_WHITE);
+        display_write_line(10, "CFG: /-CONFIG", DISPLAY_COLOR_WHITE);
     } else if (network_station_connected()) {
         display_write_line(9, "USB-WIFI.LOCAL", DISPLAY_COLOR_WHITE);
     }
@@ -86,7 +86,7 @@ static void show_status(void)
         display_write_line(14, "EJECT HOST", DISPLAY_COLOR_YELLOW);
     } else {
         display_write_line(12, "WEBDAV PORT 80", DISPLAY_COLOR_GREEN);
-        display_write_line(13, "AI: /__CONTROL", DISPLAY_COLOR_WHITE);
+        display_write_line(13, "AI: /-CONTROL", DISPLAY_COLOR_WHITE);
     }
     display_write_line(16, "BOOT: SWITCH", DISPLAY_COLOR_WHITE);
     display_write_line(17, "HOLD: SETUP AP", DISPLAY_COLOR_WHITE);
@@ -187,8 +187,8 @@ static void show_info_screen(void)
     display_write_line(0, " ^ RETURN", DISPLAY_COLOR_GRAY);
     display_write_scrolling(1, "net start WebClient", s_scroll_offset, DISPLAY_COLOR_GRAY);
     display_write_line(2, "//192.168.4.1", DISPLAY_COLOR_CYAN);
-    display_write_line(3, "IP/plug-in", DISPLAY_COLOR_GRAY);
-    display_write_line(4, "IP/eject", DISPLAY_COLOR_GRAY);
+    display_write_line(3, "IP/-plug-in", DISPLAY_COLOR_GRAY);
+    display_write_line(4, "IP/-eject", DISPLAY_COLOR_GRAY);
 }
 
 static void show_setup_ap_screen(void)
@@ -199,7 +199,7 @@ static void show_setup_ap_screen(void)
     snprintf(line, sizeof(line), "PW:%s", CONFIG_USB_WIFI_AP_PASSWORD);
     display_write_line(2, line, DISPLAY_COLOR_CYAN);
     display_write_line(3, "192.168.4.1", DISPLAY_COLOR_CYAN);
-    display_write_line(4, "IP/config", DISPLAY_COLOR_GRAY);
+    display_write_line(4, "IP/-config", DISPLAY_COLOR_GRAY);
 }
 
 static void show_museum_banner(void)

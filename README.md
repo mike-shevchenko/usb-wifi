@@ -15,7 +15,7 @@ Wi-Fi, the configuration page, status, and remote control remain available in bo
 
 Wear-leveling reads and writes are split at 4 KB virtual-page boundaries because adjacent logical pages are not necessarily contiguous in physical flash. This also fixes the unaligned cross-page handling missing from the ESP-IDF 5.3 implementation. USB writes use a bounded 2 MB PSRAM FIFO of 4096 owned sectors. Reads return the newest queued sector when present, while other reads retain medium consistency through a lock shared with the flusher. SD reads issue one card block at a time; SD flush batches use an aligned internal DMA buffer without a WL erase. Only consecutive writes to the same LBA coalesce, preserving strict FIFO order. Flushing starts after one second of host inactivity; each flush processes the oldest consecutive run within one 4 KB page, using a single erase/write for full aligned internal-flash pages and partial runs. A failed batch retains every entry for an ordered retry. Cache sync, eject, application mount, mode change, and re-plug force a drain. A full queue applies bounded backpressure, and medium failures are reported on a subsequent command. If PSRAM initialization fails, the firmware falls back to synchronous writes with direct error reporting.
 
-The `metrics` object in `__control` contains cumulative `[count, max_us, total_us]` arrays for `usb_read`, `usb_write`, `fat_read`, `fat_write`, `fat_lock`, `sd_read`, `sd_write`, `wl_read`, `wl_write`, and `wl_erase`. They measure callback, card transaction, or lock duration since application start and allow READ10/WRITE10, FatFS, SDMMC, lock, and wear-leveling latency to be compared without a serial console. The `write_queue` array contains `[count, high_water, flushed, errors, last_error, batches, full_pages]`; `flushed` remains a sector count for compatibility. `usb_idle_ms` is `null` before the first USB read or write after boot, then reports wrap-safe milliseconds since the most recent READ10 or WRITE10. A polling session can compare it with the I/O counters and queue count to detect stalled experiments and completed drains.
+The `metrics` object in `/-control` contains cumulative `[count, max_us, total_us]` arrays for `usb_read`, `usb_write`, `fat_read`, `fat_write`, `fat_lock`, `sd_read`, `sd_write`, `wl_read`, `wl_write`, and `wl_erase`. They measure callback, card transaction, or lock duration since application start and allow READ10/WRITE10, FatFS, SDMMC, lock, and wear-leveling latency to be compared without a serial console. The `write_queue` array contains `[count, high_water, flushed, errors, last_error, batches, full_pages]`; `flushed` remains a sector count for compatibility. `usb_idle_ms` is `null` before the first USB read or write after boot, then reports wrap-safe milliseconds since the most recent READ10 or WRITE10. A polling session can compare it with the I/O counters and queue count to detect stalled experiments and completed drains.
 
 Storage options:
 
@@ -76,10 +76,10 @@ The generator uses only the Python standard library. Edit the 32-by-8-cell PNG t
 ## Initial Wi-Fi setup
 
 1. Power the device. With no saved station credentials, or after requesting Setup AP, it starts the WPA2-protected AP `USB-WIFI-####` with password `usbwifi123`. The four decimal digits are stable for each device, derived from its factory MAC address.
-2. Connect the computer to that AP and open `http://192.168.4.1/config`.
+2. Connect the computer to that AP and open `http://192.168.4.1/-config`.
 3. Enter the common Wi-Fi SSID and password, select the storage medium, and save.
 4. Click **Restart now** on the confirmation page. No RESET press is required.
-5. The device joins the common network, so the computer can keep using its normal Wi-Fi internet connection. The display and `http://usb-wifi.local/__control` show the assigned IP address. mDNS availability depends on the host and network; the numeric address is the reliable option.
+5. The device joins the common network, so the computer can keep using its normal Wi-Fi internet connection. The display and `http://usb-wifi.local/-control` show the assigned IP address. mDNS availability depends on the host and network; the numeric address is the reliable option.
 
 If station connection fails repeatedly, the device opens the setup AP while continuing to retry the saved station. The AP base name and password can be changed at build time under `idf.py menuconfig` in **USB Wi-Fi Drive**; the four-decimal suffix is appended automatically. Station credentials are stored in NVS, not in the source tree.
 
@@ -131,32 +131,32 @@ curl "http://192.168.1.50/DSKA0000.IMG" -o downloaded.img
 Status is JSON:
 
 ```bash
-curl "http://192.168.1.50/__control"
+curl "http://192.168.1.50/-control"
 ```
 
 Control requests use a form-encoded `action` field:
 
 ```bash
 # Disconnect USB and give the filesystem to WebDAV.
-curl -d action=network "http://192.168.1.50/__control"
+curl -d action=network "http://192.168.1.50/-control"
 
 # Upload or modify disk images after the device reconnects.
 curl -T DSKA0000.IMG "http://192.168.1.50/DSKA0000.IMG"
 
 # Detach WebDAV and enumerate as a new USB drive on the Gotek or PC.
-curl -d action=usb "http://192.168.1.50/__control"
+curl -d action=usb "http://192.168.1.50/-control"
 
 # Disconnect USB for one second and reconnect without restarting the ESP32.
 # Available only with ready storage in USB mode; persistent settings are unchanged.
-curl -d action=replug "http://192.168.1.50/__control"
+curl -d action=replug "http://192.168.1.50/-control"
 
 # Restart without changing mode, for example after saving Wi-Fi settings.
-curl -d action=restart "http://192.168.1.50/__control"
+curl -d action=restart "http://192.168.1.50/-control"
 ```
 
-For manual browser use without scripting, open `/eject` to flush and restart into WebDAV mode, or `/plug-in` to restart into USB Mass Storage mode. These GET shortcuts return a small HTML confirmation with a status link. If the requested mode is already active, they report it without restarting. The root paths `eject` and `plug-in` are reserved and cannot be used as WebDAV filenames. The POST API remains preferable for automation. `/config` and `/control` are clean aliases for the configuration and status endpoints; `/__config` and `/__control` remain compatible with existing automation.
+For manual browser use without scripting, open `/-eject` to flush and restart into WebDAV mode, or `/-plug-in` to restart into USB Mass Storage mode. These GET shortcuts return a small HTML confirmation with a status link. If the requested mode is already active, they report it without restarting. The root paths `-eject` and `-plug-in` are reserved and cannot be used as WebDAV filenames. The POST API remains preferable for automation. Configuration, control, manual actions, and OTA share the single-hyphen endpoint prefix; older unprefixed and double-underscore aliases are not retained.
 
-A successful control change returns HTTP 202. The `network`, `usb`, and `restart` actions restart one second later; `replug` instead keeps the firmware and Wi-Fi connection running, disconnects USB for one second, and reconnects it. During re-plugging, `__control` reports `replug_pending: true`. Automation should poll `__control` until the requested operation finishes and, after a mode change, the new mode and IP address are available. A typical AI workflow is `network`, wait, upload and verify files, `usb`, wait, then use the Gotek. Switching away from USB while a host is actively writing can corrupt the FAT volume; issue `network` only when the Gotek or computer is idle, and eject a computer volume first when possible. The current `replug` action does not ask a Gotek to flush its cached writes; use it only while the attached host is idle.
+A successful control change returns HTTP 202. The `network`, `usb`, and `restart` actions restart one second later; `replug` instead keeps the firmware and Wi-Fi connection running, disconnects USB for one second, and reconnects it. During re-plugging, `/-control` reports `replug_pending: true`. Automation should poll `/-control` until the requested operation finishes and, after a mode change, the new mode and IP address are available. A typical AI workflow is `network`, wait, upload and verify files, `usb`, wait, then use the Gotek. Switching away from USB while a host is actively writing can corrupt the FAT volume; issue `network` only when the Gotek or computer is idle, and eject a computer volume first when possible. The current `replug` action does not ask a Gotek to flush its cached writes; use it only while the attached host is idle.
 
 The re-plug request starts a dedicated FreeRTOS task so that the HTTP response can complete before USB changes state. After a 100 ms delay, `storage_replug()` calls TinyUSB `tud_disconnect()`, waits 1000 ms, and calls `tud_connect()`. It does not unmount or format storage, restart the ESP32, reinstall the USB driver, or change the persistent USB/WebDAV mode. The response is `202 {"status":"replugging","disconnect_ms":1000}`. Requests made outside USB mode or without ready storage return HTTP 409; an overlapping restart, mode change, or re-plug also returns HTTP 409. Once the operation ends, `replug_pending` returns to `false`; a TinyUSB failure is recorded in the device log because the HTTP response has already been sent.
 
@@ -167,10 +167,10 @@ This was verified on the Waveshare board with its internal FAT16 volume attached
 After the OTA-enabled partition table has been flashed through the bootloader once, subsequent application updates can be uploaded over Wi-Fi in network mode:
 
 ```bash
-curl --data-binary "@build/usb_wifi_drive.bin" "http://192.168.1.50/__update"
+curl --data-binary "@build/usb_wifi_drive.bin" "http://192.168.1.50/-update"
 ```
 
-The request must use POST with a known Content-Length. Firmware streams directly into the inactive OTA slot; it is not stored on the FAT volume. Images larger than the target slot are rejected, and ESP-IDF validates the completed image before the boot selection changes. A successful upload returns HTTP 202 and restarts one second later. Poll `__control` after reconnecting and inspect `firmware.running`, `firmware.version`, and the other firmware status fields.
+The request must use POST with a known Content-Length. Firmware streams directly into the inactive OTA slot; it is not stored on the FAT volume. Images larger than the target slot are rejected, and ESP-IDF validates the completed image before the boot selection changes. A successful upload returns HTTP 202 and restarts one second later. Poll `/-control` after reconnecting and inspect `firmware.running`, `firmware.version`, and the other firmware status fields.
 
 The first wired flash installs `ota_data_initial.bin` along with the bootloader, partition table, and application. It leaves the storage partition unchanged. Later updates require no BOOT or RESET interaction. A newly booted application is marked valid only after storage initialization succeeds and either the station connects or the setup AP becomes available. Until that self-test passes, a reset or power loss makes the bootloader roll back to the previous working application. The ROM bootloader remains available for wired recovery.
 
@@ -178,7 +178,7 @@ Firmware updates are accepted only in network mode so that OTA flash writes cann
 
 ## Formatting
 
-Open `/__config`, select the medium and FAT type, enable **Format during restart**, type `ERASE`, save, and restart remotely. The request remains pending across restarts until formatting and mounting succeed. Formatting destroys all data on the selected medium. Changing the FAT selection alone does not reformat an existing valid volume.
+Open `/-config`, select the medium and FAT type, enable **Format during restart**, type `ERASE`, save, and restart remotely. The request remains pending across restarts until formatting and mounting succeed. Formatting destroys all data on the selected medium. Changing the FAT selection alone does not reformat an existing valid volume.
 
 If storage initialization fails, Wi-Fi configuration and remote control still start. WebDAV returns the storage error, allowing recovery without USB access.
 

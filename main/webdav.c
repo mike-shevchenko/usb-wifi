@@ -418,7 +418,7 @@ static esp_err_t send_directory_html(httpd_req_t *request, const char *uri, cons
     httpd_resp_set_type(request, "text/html; charset=utf-8");
     ESP_RETURN_ON_ERROR(httpd_resp_sendstr_chunk(request,
         "<!doctype html><meta charset=utf-8><title>USB WiFi Drive</title>"
-        "<h1>USB WiFi Drive</h1><p><a href=\"/__config\">Device configuration</a></p>"
+        "<h1>USB WiFi Drive</h1><p><a href=\"/-config\">Device configuration</a></p>"
         "<pre>"), kTag, "HTML send");
     DIR *directory = opendir(path);
     if (!directory) {
@@ -703,7 +703,7 @@ static esp_err_t handle_lock(httpd_req_t *request, const char *uri)
 
 static esp_err_t handle_webdav(httpd_req_t *request)
 {
-    if (strncmp(request->uri, "/__", 3) == 0) {
+    if (strncmp(request->uri, "/-", 2) == 0 || strncmp(request->uri, "/__", 3) == 0) {
         return send_status(request, "404 Not Found", "Unrecognized device endpoint");
     }
     httpd_resp_set_hdr(request, "DAV", "1, 2");
