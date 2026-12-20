@@ -183,7 +183,7 @@ static void show_help_screen(void)
 static void show_setup_ap_screen(void)
 {
     display_write_line(0, " ^ RETURN", DISPLAY_COLOR_GRAY);
-    display_write_line(1, "SET UP AP", DISPLAY_COLOR_YELLOW);
+    display_write_line(1, "AP SETUP", DISPLAY_COLOR_YELLOW);
     display_write_line(2, "192.168.4.1", DISPLAY_COLOR_CYAN);
     display_write_line(3, network_ap_ssid(), DISPLAY_COLOR_GREEN);
     display_write_line(4, "IP/__config", DISPLAY_COLOR_GRAY);
@@ -333,7 +333,7 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(settings_load(&s_settings));
 #if CONFIG_USB_WIFI_LARGE_FONT
-    if (s_settings.force_ap) {
+    if (s_settings.force_ap || !s_settings.ssid[0]) {
         s_ui_screen = UI_SETUP_AP;
     }
 #endif
