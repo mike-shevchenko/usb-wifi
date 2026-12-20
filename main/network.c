@@ -398,6 +398,82 @@ static void replug_task(void *argument)
     vTaskDelete(NULL);
 }
 
+static esp_err_t send_mode_page(httpd_req_t *request, settings_run_mode_t mode,
+    bool restarting)
+{
+    const char *action = mode == SETTINGS_RUN_USB ? "Plug-in" : "Eject";
+    const char *target = mode == SETTINGS_RUN_USB ? "USB Mass Storage" : "WebDAV";
+    char body[512];
+    if (restarting) {
+        snprintf(body, sizeof(body),
+            "<!doctype html><meta charset=utf-8><title>USB WiFi Drive</title>"
+            "<h1>USB WiFi Drive</h1><p>%s requested. The drive is restarting into %s mode.</p>"
+            "<p><a href=\"/__control\">Status</a></p>", action, target);
+    } else {
+        snprintf(body, sizeof(body),
+            "<!doctype html><meta charset=utf-8><title>USB WiFi Drive</title>"
+            "<h1>USB WiFi Drive</h1><p>The drive is already in %s mode.</p>"
+            "<p><a href=\"/__control\">Status</a></p>", target);
+    }
+    set_common_headers(request);
+    httpd_resp_set_status(request, restarting ? "202 Accepted" : "200 OK");
+    httpd_resp_set_type(request, "text/html; charset=utf-8");
+    return httpd_resp_sendstr(request, body);
+}
+
+static esp_err_t change_mode(httpd_req_t *request, settings_run_mode_t mode,
+    bool browser, bool restart_if_same)
+{
+    if (!restart_if_same && mode == s_settings.run_mode) {
+        return browser ? send_mode_page(request, mode, false)
+            : send_text(request, "200 OK", "application/json", "{\"status\":\"unchanged\"}\n");
+    }
+    storage_pause_writes();
+    esp_err_t err = storage_flush();
+    if (err != ESP_OK) {
+        storage_resume_writes();
+        return send_text(request, "500 Internal Server Error", "text/plain",
+            "Cannot flush USB writes");
+    }
+    if (mode != s_settings.run_mode) {
+        err = settings_set_run_mode(mode);
+    }
+    if (err != ESP_OK) {
+        storage_resume_writes();
+        return send_text(request, "500 Internal Server Error", "text/plain",
+            "Cannot save mode");
+    }
+    s_settings.run_mode = mode;
+    s_restart_pending = true;
+    BaseType_t created = xTaskCreate(restart_task, "restart", 2048, NULL, 5, NULL);
+    if (created != pdPASS) {
+        s_restart_pending = false;
+        storage_resume_writes();
+        return send_text(request, "500 Internal Server Error", "text/plain", "Cannot restart");
+    }
+    if (browser) {
+        return send_mode_page(request, mode, true);
+    }
+    return send_text(request, "202 Accepted", "application/json",
+        "{\"status\":\"restarting\",\"delay_ms\":1000}\n");
+}
+
+static esp_err_t handle_eject_get(httpd_req_t *request)
+{
+    if (s_restart_pending || s_replug_pending || ota_is_pending()) {
+        return send_text(request, "409 Conflict", "text/plain", "Operation already pending");
+    }
+    return change_mode(request, SETTINGS_RUN_NETWORK, true, false);
+}
+
+static esp_err_t handle_plug_in_get(httpd_req_t *request)
+{
+    if (s_restart_pending || s_replug_pending || ota_is_pending()) {
+        return send_text(request, "409 Conflict", "text/plain", "Operation already pending");
+    }
+    return change_mode(request, SETTINGS_RUN_USB, true, false);
+}
+
 static esp_err_t handle_control_post(httpd_req_t *request)
 {
     char body[256];
@@ -434,31 +510,7 @@ static esp_err_t handle_control_post(httpd_req_t *request)
     } else if (strcmp(action, "restart") != 0) {
         return send_text(request, "400 Bad Request", "text/plain", "Unknown action");
     }
-    storage_pause_writes();
-    esp_err_t err = storage_flush();
-    if (err != ESP_OK) {
-        storage_resume_writes();
-        return send_text(request, "500 Internal Server Error", "text/plain",
-            "Cannot flush USB writes");
-    }
-    if (mode != s_settings.run_mode) {
-        err = settings_set_run_mode(mode);
-    }
-    if (err != ESP_OK) {
-        storage_resume_writes();
-        return send_text(request, "500 Internal Server Error", "text/plain",
-            "Cannot save mode");
-    }
-    s_settings.run_mode = mode;
-    s_restart_pending = true;
-    BaseType_t created = xTaskCreate(restart_task, "restart", 2048, NULL, 5, NULL);
-    if (created != pdPASS) {
-        s_restart_pending = false;
-        storage_resume_writes();
-        return send_text(request, "500 Internal Server Error", "text/plain", "Cannot restart");
-    }
-    return send_text(request, "202 Accepted", "application/json",
-        "{\"status\":\"restarting\",\"delay_ms\":1000}\n");
+    return change_mode(request, mode, false, true);
 }
 
 static esp_err_t handle_ota_post(httpd_req_t *request)
@@ -513,6 +565,12 @@ static esp_err_t start_http_server(void)
     const httpd_uri_t update_post = {
         .uri = "/__update", .method = HTTP_POST, .handler = handle_ota_post,
     };
+    const httpd_uri_t eject_get = {
+        .uri = "/eject", .method = HTTP_GET, .handler = handle_eject_get,
+    };
+    const httpd_uri_t plug_in_get = {
+        .uri = "/plug-in", .method = HTTP_GET, .handler = handle_plug_in_get,
+    };
     err = httpd_register_uri_handler(server, &config_get);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &config_post);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_get);
@@ -522,6 +580,8 @@ static esp_err_t start_http_server(void)
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_get_upper);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_post_upper);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &update_post);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &eject_get);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &plug_in_get);
     if (err == ESP_OK) {
         err = webdav_register(server, s_settings.run_mode == SETTINGS_RUN_NETWORK);
     }
