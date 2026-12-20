@@ -408,12 +408,12 @@ static esp_err_t send_mode_page(httpd_req_t *request, settings_run_mode_t mode,
         snprintf(body, sizeof(body),
             "<!doctype html><meta charset=utf-8><title>USB WiFi Drive</title>"
             "<h1>USB WiFi Drive</h1><p>%s requested. The drive is restarting into %s mode.</p>"
-            "<p><a href=\"/__control\">Status</a></p>", action, target);
+            "<p><a href=\"/control\">Status</a></p>", action, target);
     } else {
         snprintf(body, sizeof(body),
             "<!doctype html><meta charset=utf-8><title>USB WiFi Drive</title>"
             "<h1>USB WiFi Drive</h1><p>The drive is already in %s mode.</p>"
-            "<p><a href=\"/__control\">Status</a></p>", target);
+            "<p><a href=\"/control\">Status</a></p>", target);
     }
     set_common_headers(request);
     httpd_resp_set_status(request, restarting ? "202 Accepted" : "200 OK");
@@ -525,7 +525,7 @@ static esp_err_t start_http_server(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.uri_match_fn = httpd_uri_match_wildcard;
-    config.max_uri_handlers = 12;
+    config.max_uri_handlers = 16;
     config.max_open_sockets = 4;
     config.lru_purge_enable = true;
     config.stack_size = 8192;
@@ -544,11 +544,23 @@ static esp_err_t start_http_server(void)
     const httpd_uri_t config_post = {
         .uri = "/__config", .method = HTTP_POST, .handler = handle_config_post,
     };
+    const httpd_uri_t config_get_plain = {
+        .uri = "/config", .method = HTTP_GET, .handler = handle_config_get,
+    };
+    const httpd_uri_t config_post_plain = {
+        .uri = "/config", .method = HTTP_POST, .handler = handle_config_post,
+    };
     const httpd_uri_t control_get = {
         .uri = "/__control", .method = HTTP_GET, .handler = handle_control_get,
     };
     const httpd_uri_t control_post = {
         .uri = "/__control", .method = HTTP_POST, .handler = handle_control_post,
+    };
+    const httpd_uri_t control_get_plain = {
+        .uri = "/control", .method = HTTP_GET, .handler = handle_control_get,
+    };
+    const httpd_uri_t control_post_plain = {
+        .uri = "/control", .method = HTTP_POST, .handler = handle_control_post,
     };
     const httpd_uri_t config_get_upper = {
         .uri = "/__CONFIG", .method = HTTP_GET, .handler = handle_config_get,
@@ -573,8 +585,12 @@ static esp_err_t start_http_server(void)
     };
     err = httpd_register_uri_handler(server, &config_get);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &config_post);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &config_get_plain);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &config_post_plain);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_get);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_post);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_get_plain);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_post_plain);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &config_get_upper);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &config_post_upper);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_get_upper);

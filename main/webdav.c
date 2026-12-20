@@ -16,6 +16,7 @@
 
 #include "esp_check.h"
 #include "esp_log.h"
+#include "network.h"
 #include "storage.h"
 
 #define WEBDAV_PATH_SIZE 512
@@ -446,6 +447,16 @@ static esp_err_t send_directory_html(httpd_req_t *request, const char *uri, cons
     ESP_RETURN_ON_ERROR(httpd_resp_sendstr_chunk(request,
         "</pre><p>Use a WebDAV client to upload, rename, or delete files.</p>"),
         kTag, "HTML send");
+    if (strcmp(uri, "/") == 0) {
+        char address[16];
+        network_ip_address(address, sizeof(address));
+        char instructions[320];
+        snprintf(instructions, sizeof(instructions),
+            "<p>On Windows, run <code>net start WebClient</code> in cmd as Administrator, "
+            "then type <code>%s</code> in any folder address bar.</p>", address);
+        ESP_RETURN_ON_ERROR(httpd_resp_sendstr_chunk(request, instructions),
+            kTag, "HTML send");
+    }
     return httpd_resp_sendstr_chunk(request, NULL);
 }
 

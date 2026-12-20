@@ -55,7 +55,7 @@ The flash map contains two 1.5 MB OTA application slots and an 8 KB OTA selectio
 
 ## Display font generation
 
-The default `USB_WIFI_LARGE_FONT` display uses the ZX Cyr 6x8 font at 4x scale in landscape orientation, with a centered grid of 13 columns and 5 rows. Its byte encoding follows FlashFloppy's reduced Cyrillic set: ASCII at `0x20-0x7E`, 64 Russian letters in KOI8-R order at `0xC0-0xFF`, and a hollow-square fallback at `0x7F`. Each glyph is eight uncompressed row bytes. The main screen shows current PLUG/EJCT state, storage parameters, network state, and IP or error. Short BOOT opens MENU; BOOT hold changes the drive state. MENU uses short presses to cycle through RETURN, SET UP AP, the state action, and HELP, with a hold to activate. HELP shows manual Explorer and browser paths plus a scrolling KOI8-R museum credit. Leaving explicit AP SETUP restarts in station mode. The legacy portrait layout remains available by disabling `USB_WIFI_LARGE_FONT`.
+The default `USB_WIFI_LARGE_FONT` display uses the ZX Cyr 6x8 font at 4x scale in landscape orientation, with a centered grid of 13 columns and 5 rows. Its byte encoding follows FlashFloppy's reduced Cyrillic set: ASCII at `0x20-0x7E`, 64 Russian letters in KOI8-R order at `0xC0-0xFF`, and a hollow-square fallback at `0x7F`. Each glyph is eight uncompressed row bytes. The main screen shows current PLUG/EJCT state, storage parameters, network state, and IP or error. Short BOOT opens MENU; BOOT hold changes the drive state. MENU uses short presses to cycle through RETURN, SET UP AP, the state action, and HELP, with a hold to activate. HELP shows Windows WebClient, Explorer, and browser instructions. Transient screens carry a bright-red KOI8-R museum banner. Leaving explicit AP SETUP restarts in station mode. The legacy portrait layout remains available by disabling `USB_WIFI_LARGE_FONT`.
 
 MENU also shows a version-2-L QR code using 3x3-pixel modules. It encodes `HTTP://MUSEUM.COMPUTER/RE/USB-WIFI` in uppercase alphanumeric mode; the lowercase byte form would not fit version 2. Regenerate its packed C data from the editable 33x33 PNG with:
 
@@ -76,7 +76,7 @@ The generator uses only the Python standard library. Edit the 32-by-8-cell PNG t
 ## Initial Wi-Fi setup
 
 1. Power the device. With no saved station credentials, or after requesting Setup AP, it starts the WPA2-protected AP `USB-WIFI-####` with password `usbwifi123`. The four decimal digits are stable for each device, derived from its factory MAC address.
-2. Connect the computer to that AP and open `http://192.168.4.1/__config`.
+2. Connect the computer to that AP and open `http://192.168.4.1/config`.
 3. Enter the common Wi-Fi SSID and password, select the storage medium, and save.
 4. Click **Restart now** on the confirmation page. No RESET press is required.
 5. The device joins the common network, so the computer can keep using its normal Wi-Fi internet connection. The display and `http://usb-wifi.local/__control` show the assigned IP address. mDNS availability depends on the host and network; the numeric address is the reliable option.
@@ -154,7 +154,7 @@ curl -d action=replug "http://192.168.1.50/__control"
 curl -d action=restart "http://192.168.1.50/__control"
 ```
 
-For manual browser use without scripting, open `/eject` to flush and restart into WebDAV mode, or `/plug-in` to restart into USB Mass Storage mode. These GET shortcuts return a small HTML confirmation with a status link. If the requested mode is already active, they report it without restarting. The root paths `eject` and `plug-in` are reserved and cannot be used as WebDAV filenames. The POST API remains preferable for automation.
+For manual browser use without scripting, open `/eject` to flush and restart into WebDAV mode, or `/plug-in` to restart into USB Mass Storage mode. These GET shortcuts return a small HTML confirmation with a status link. If the requested mode is already active, they report it without restarting. The root paths `eject` and `plug-in` are reserved and cannot be used as WebDAV filenames. The POST API remains preferable for automation. `/config` and `/control` are clean aliases for the configuration and status endpoints; `/__config` and `/__control` remain compatible with existing automation.
 
 A successful control change returns HTTP 202. The `network`, `usb`, and `restart` actions restart one second later; `replug` instead keeps the firmware and Wi-Fi connection running, disconnects USB for one second, and reconnects it. During re-plugging, `__control` reports `replug_pending: true`. Automation should poll `__control` until the requested operation finishes and, after a mode change, the new mode and IP address are available. A typical AI workflow is `network`, wait, upload and verify files, `usb`, wait, then use the Gotek. Switching away from USB while a host is actively writing can corrupt the FAT volume; issue `network` only when the Gotek or computer is idle, and eject a computer volume first when possible. The current `replug` action does not ask a Gotek to flush its cached writes; use it only while the attached host is idle.
 

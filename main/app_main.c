@@ -184,24 +184,29 @@ static void show_menu_screen(void)
 
 static void show_info_screen(void)
 {
-    static const char museum[] =
-        "\xeb\xe9\xe2\xe5\xf2-\xed\xf5\xfa\xe5\xea, \xed\xf5\xf2\xef\xed";
     display_write_line(0, " ^ RETURN", DISPLAY_COLOR_GRAY);
-    display_write_line(1, "\\\\192.168.4.1", DISPLAY_COLOR_CYAN);
-    display_write_line(2, "IP/plug-in", DISPLAY_COLOR_GRAY);
-    display_write_line(3, "IP/eject", DISPLAY_COLOR_GRAY);
-    display_write_scrolling(4, museum, s_scroll_offset, DISPLAY_COLOR_GRAY);
+    display_write_scrolling(1, "net start WebClient", s_scroll_offset, DISPLAY_COLOR_GRAY);
+    display_write_line(2, "//192.168.4.1", DISPLAY_COLOR_CYAN);
+    display_write_line(3, "IP/plug-in", DISPLAY_COLOR_GRAY);
+    display_write_line(4, "IP/eject", DISPLAY_COLOR_GRAY);
 }
 
 static void show_setup_ap_screen(void)
 {
     char line[32];
     display_write_line(0, " ^ RETURN", DISPLAY_COLOR_GRAY);
-    display_write_line(1, "192.168.4.1", DISPLAY_COLOR_CYAN);
-    display_write_line(2, network_ap_ssid(), DISPLAY_COLOR_GREEN);
-    snprintf(line, sizeof(line), "PW: %s", CONFIG_USB_WIFI_AP_PASSWORD);
-    display_write_line(3, line, DISPLAY_COLOR_CYAN);
-    display_write_line(4, "IP/__config", DISPLAY_COLOR_GRAY);
+    display_write_line(1, network_ap_ssid(), DISPLAY_COLOR_GREEN);
+    snprintf(line, sizeof(line), "PW:%s", CONFIG_USB_WIFI_AP_PASSWORD);
+    display_write_line(2, line, DISPLAY_COLOR_CYAN);
+    display_write_line(3, "192.168.4.1", DISPLAY_COLOR_CYAN);
+    display_write_line(4, "IP/config", DISPLAY_COLOR_GRAY);
+}
+
+static void show_museum_banner(void)
+{
+    display_write_line(0, " \xeb\xe9\xe2\xe5\xf2-\xed\xf5\xfa\xe5\xea,", DISPLAY_COLOR_RED);
+    display_write_line(1, "    \xed\xf5\xf2\xef\xed", DISPLAY_COLOR_RED);
+    display_write_line(2, "", DISPLAY_COLOR_RED);
 }
 
 static void show_status(void)
@@ -211,7 +216,7 @@ static void show_status(void)
     char address[16];
     network_ip_address(address, sizeof(address));
     if (s_ui_screen == UI_INFO) {
-        s_scroll_offset = (s_scroll_offset + 1) % 480;
+        ++s_scroll_offset;
     } else {
         s_scroll_offset = 0;
     }
@@ -242,8 +247,9 @@ static void restart_for_mode(settings_run_mode_t mode)
 {
     display_clear();
 #if CONFIG_USB_WIFI_LARGE_FONT
-    display_write_line(2, "RESTARTING", DISPLAY_COLOR_YELLOW);
-    display_write_line(3, mode == SETTINGS_RUN_USB ? "USB MSC" : "WEBDAV",
+    show_museum_banner();
+    display_write_line(3, "RESTARTING", DISPLAY_COLOR_YELLOW);
+    display_write_line(4, mode == SETTINGS_RUN_USB ? "USB MSC" : "WEBDAV",
         DISPLAY_COLOR_GREEN);
 #else
     display_write_line(3, "RESTARTING", DISPLAY_COLOR_YELLOW);
@@ -263,8 +269,9 @@ static void restart_for_setup(void)
 {
     display_clear();
 #if CONFIG_USB_WIFI_LARGE_FONT
-    display_write_line(2, "SET UP AP", DISPLAY_COLOR_YELLOW);
-    display_write_line(3, "RESTARTING", DISPLAY_COLOR_GREEN);
+    show_museum_banner();
+    display_write_line(3, "SET UP AP", DISPLAY_COLOR_YELLOW);
+    display_write_line(4, "RESTARTING", DISPLAY_COLOR_GREEN);
 #else
     display_write_line(3, "SETUP AP", DISPLAY_COLOR_YELLOW);
     display_write_line(5, "RESTARTING", DISPLAY_COLOR_YELLOW);
@@ -370,7 +377,8 @@ void app_main(void)
     gpio_set_pull_mode(BOOT_BUTTON_GPIO, GPIO_PULLUP_ONLY);
 
 #if CONFIG_USB_WIFI_LARGE_FONT
-    display_write_line(2, "PREPARING FAT", DISPLAY_COLOR_YELLOW);
+    show_museum_banner();
+    display_write_line(3, "PREPARING FAT", DISPLAY_COLOR_YELLOW);
 #else
     display_write_line(0, "USB WIFI DRIVE", DISPLAY_COLOR_CYAN);
     display_write_line(3, "PREPARING FAT", DISPLAY_COLOR_YELLOW);
