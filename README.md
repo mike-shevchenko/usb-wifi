@@ -55,7 +55,13 @@ The flash map contains two 1.5 MB OTA application slots and an 8 KB OTA selectio
 
 ## Display font generation
 
-The default `USB_WIFI_LARGE_FONT` display uses the ZX Cyr 6x8 font at 4x scale, rotated 90 degrees anticlockwise into 13 columns and 5 rows. Its byte encoding follows FlashFloppy's reduced Cyrillic set: ASCII at `0x20-0x7E`, 64 Russian letters in KOI8-R order at `0xC0-0xFF`, and a hollow-square fallback at `0x7F`. Each glyph is eight uncompressed row bytes. The main screen shows the action, storage parameters, network state, and IP or error. Short BOOT opens Help/Act; BOOT hold performs the main action. Help uses short presses to cycle and a hold to activate, with RETURN selected by default. Leaving explicit Setup AP restarts in station mode. The legacy portrait layout remains available by disabling `USB_WIFI_LARGE_FONT`.
+The default `USB_WIFI_LARGE_FONT` display uses the ZX Cyr 6x8 font at 4x scale in landscape orientation, with a centered grid of 13 columns and 5 rows. Its byte encoding follows FlashFloppy's reduced Cyrillic set: ASCII at `0x20-0x7E`, 64 Russian letters in KOI8-R order at `0xC0-0xFF`, and a hollow-square fallback at `0x7F`. Each glyph is eight uncompressed row bytes. The main screen shows the action, storage parameters, network state, and IP or error. Short BOOT opens Help/Act; BOOT hold performs the main action. Help uses short presses to cycle and a hold to activate, with RETURN selected by default. Leaving explicit Setup AP restarts in station mode. The legacy portrait layout remains available by disabling `USB_WIFI_LARGE_FONT`.
+
+Help/Act also shows a version-2-L QR code using 3x3-pixel modules. It encodes `HTTP://MUSEUM.COMPUTER/RE/USB-WIFI` in uppercase alphanumeric mode; the lowercase byte form would not fit version 2. Regenerate its packed C data from the editable 33x33 PNG with:
+
+```bash
+python tools/mk_project_qr.py fonts/project-qr.png main/project_qr.c
+```
 
 Regenerate the editable KOI8-R PNG from the retro-tools source, then regenerate the C table:
 

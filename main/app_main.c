@@ -15,7 +15,7 @@
 #include "storage.h"
 
 #define BOOT_BUTTON_GPIO 0
-#define LONG_PRESS_MS 3000
+#define LONG_PRESS_MS 1000
 
 static const char *kTag = "main";
 static settings_t s_settings;
@@ -95,7 +95,7 @@ static void show_status(void)
 static const char *network_state_text(void)
 {
     if (network_station_connected()) {
-        return "STATION";
+        return "Station";
     }
     if (network_ap_active()) {
         return s_settings.ssid[0] ? "AP+RETRY" : "SETUP AP";
@@ -136,7 +136,7 @@ static void format_ip(char *output, size_t size, const char *address)
 static void show_main_screen(void)
 {
     char line[32];
-    display_write_line(0, "  ^ HELP/ACT", DISPLAY_COLOR_GRAY);
+    display_write_line(0, " ^ HELP/ACT", DISPLAY_COLOR_GRAY);
     display_write_line(1, "USB-WIFI", DISPLAY_COLOR_WHITE);
     display_write_span(1, 9, s_settings.run_mode == SETTINGS_RUN_USB ? "EJCT" : "PLUG",
         DISPLAY_COLOR_GREEN);
@@ -168,24 +168,25 @@ static void show_help_screen(void)
         "SET UP AP",
         s_settings.run_mode == SETTINGS_RUN_USB ? "EJECT" : "PLUG IN",
     };
-    display_write_line(0, "  ^ HOLD: ACT", DISPLAY_COLOR_GRAY);
+    display_write_line(0, " ^ HOLD: ACT", DISPLAY_COLOR_GRAY);
     for (int i = 0; i < 3; ++i) {
         if (i == s_menu_selection) {
-            display_write_inverted(i + 1, items[i], DISPLAY_COLOR_YELLOW);
+            display_write_inverted(i + 1, items[i], DISPLAY_COLOR_YELLOW, 9);
         } else {
             display_write_line(i + 1, items[i], DISPLAY_COLOR_YELLOW);
         }
     }
-    display_write_line(4, "IP/__CONTROL", DISPLAY_COLOR_GRAY);
+    display_write_line(4, "IP/__control", DISPLAY_COLOR_GRAY);
+    display_draw_project_qr();
 }
 
 static void show_setup_ap_screen(void)
 {
-    display_write_line(0, "  ^ RETURN", DISPLAY_COLOR_GRAY);
+    display_write_line(0, " ^ RETURN", DISPLAY_COLOR_GRAY);
     display_write_line(1, "SET UP AP", DISPLAY_COLOR_YELLOW);
     display_write_line(2, "192.168.4.1", DISPLAY_COLOR_CYAN);
     display_write_line(3, network_ap_ssid(), DISPLAY_COLOR_GREEN);
-    display_write_line(4, "IP/__CONFIG", DISPLAY_COLOR_GRAY);
+    display_write_line(4, "IP/__config", DISPLAY_COLOR_GRAY);
 }
 
 static void show_status(void)
@@ -218,7 +219,6 @@ static void restart_for_mode(settings_run_mode_t mode)
 {
     display_clear();
 #if CONFIG_USB_WIFI_LARGE_FONT
-    display_write_line(0, "USB-WIFI", DISPLAY_COLOR_WHITE);
     display_write_line(2, "RESTARTING", DISPLAY_COLOR_YELLOW);
     display_write_line(3, mode == SETTINGS_RUN_USB ? "USB MSC" : "WEBDAV",
         DISPLAY_COLOR_GREEN);
@@ -240,7 +240,6 @@ static void restart_for_setup(void)
 {
     display_clear();
 #if CONFIG_USB_WIFI_LARGE_FONT
-    display_write_line(0, "USB-WIFI", DISPLAY_COLOR_WHITE);
     display_write_line(2, "SET UP AP", DISPLAY_COLOR_YELLOW);
     display_write_line(3, "RESTARTING", DISPLAY_COLOR_GREEN);
 #else
@@ -343,7 +342,6 @@ void app_main(void)
     gpio_set_pull_mode(BOOT_BUTTON_GPIO, GPIO_PULLUP_ONLY);
 
 #if CONFIG_USB_WIFI_LARGE_FONT
-    display_write_line(0, "USB-WIFI", DISPLAY_COLOR_WHITE);
     display_write_line(2, "PREPARING FAT", DISPLAY_COLOR_YELLOW);
 #else
     display_write_line(0, "USB WIFI DRIVE", DISPLAY_COLOR_CYAN);

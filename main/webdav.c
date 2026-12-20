@@ -692,6 +692,9 @@ static esp_err_t handle_lock(httpd_req_t *request, const char *uri)
 
 static esp_err_t handle_webdav(httpd_req_t *request)
 {
+    if (strncmp(request->uri, "/__", 3) == 0) {
+        return send_status(request, "404 Not Found", "Unrecognized device endpoint");
+    }
     httpd_resp_set_hdr(request, "DAV", "1, 2");
     httpd_resp_set_hdr(request, "MS-Author-Via", "DAV");
     httpd_resp_set_hdr(request, "Allow",

@@ -4,6 +4,7 @@ idf_component_register(
         "display.c"
         "network.c"
         "ota.c"
+        "project_qr.c"
         "settings.c"
         "storage.c"
         "webdav.c"

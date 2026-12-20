@@ -10,6 +10,7 @@
 #include "esp_lcd_panel_st7789.h"
 #include "esp_lcd_panel_vendor.h"
 #include "esp_log.h"
+#include "project_qr.h"
 #include "zx_font.h"
 
 #if CONFIG_USB_WIFI_LARGE_FONT
@@ -18,6 +19,13 @@
 #define LCD_LINE_HEIGHT 32
 #define LCD_GLYPH_HEIGHT 32
 #define LCD_SCALE 4
+#define LCD_TEXT_X 4
+#define LCD_TEXT_Y 6
+#define LCD_TEXT_WIDTH (13 * ZX_FONT_WIDTH * LCD_SCALE)
+#define QR_X 221
+#define QR_Y 37
+#define QR_MODULE_SIZE 3
+#define QR_DRAW_MODULES 33
 #else
 #define LCD_WIDTH 172
 #define LCD_HEIGHT 320
@@ -134,7 +142,7 @@ esp_err_t display_init(void)
 
     const esp_lcd_panel_dev_config_t panel_config = {
         .reset_gpio_num = LCD_PIN_RST,
-        .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_BGR,
+        .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
         .bits_per_pixel = 16,
     };
     err = esp_lcd_new_panel_st7789(io, &panel_config, &s_panel);
@@ -146,7 +154,7 @@ esp_err_t display_init(void)
     esp_lcd_panel_invert_color(s_panel, true);
 #if CONFIG_USB_WIFI_LARGE_FONT
     esp_lcd_panel_swap_xy(s_panel, true);
-    esp_lcd_panel_mirror(s_panel, true, false);
+    esp_lcd_panel_mirror(s_panel, false, true);
     esp_lcd_panel_set_gap(s_panel, 0, 34);
 #else
     esp_lcd_panel_set_gap(s_panel, 34, 0);
@@ -171,7 +179,8 @@ static void draw_large_text(int line, int column, const char *text, uint16_t col
     if (!s_panel || line < 0 || line >= LCD_HEIGHT / LCD_LINE_HEIGHT || column < 0) {
         return;
     }
-    uint16_t *line_pixels = s_framebuffer + line * LCD_LINE_HEIGHT * LCD_WIDTH;
+    uint16_t *line_pixels = s_framebuffer + line * LCD_LINE_HEIGHT * LCD_WIDTH +
+        LCD_TEXT_Y * LCD_WIDTH + LCD_TEXT_X;
     const uint16_t foreground = __builtin_bswap16(color);
     size_t length = strlen(text);
     if (column >= LCD_WIDTH / (ZX_FONT_WIDTH * LCD_SCALE)) {
@@ -207,12 +216,15 @@ void display_write_line(int line, const char *text, uint16_t color)
     if (!s_panel || line < 0 || line >= LCD_HEIGHT / LCD_LINE_HEIGHT) {
         return;
     }
+#if CONFIG_USB_WIFI_LARGE_FONT
+    uint16_t *line_pixels = s_framebuffer + line * LCD_LINE_HEIGHT * LCD_WIDTH +
+        LCD_TEXT_Y * LCD_WIDTH + LCD_TEXT_X;
+    memset(line_pixels, 0, LCD_TEXT_WIDTH * LCD_GLYPH_HEIGHT * sizeof(*line_pixels));
+    draw_large_text(line, 0, text, color);
+#else
     uint16_t *line_pixels = s_framebuffer + line * LCD_LINE_HEIGHT * LCD_WIDTH;
     memset(line_pixels, 0, LCD_WIDTH * LCD_GLYPH_HEIGHT * sizeof(*line_pixels));
     size_t length = strlen(text);
-#if CONFIG_USB_WIFI_LARGE_FONT
-    draw_large_text(line, 0, text, color);
-#else
     const uint16_t foreground = __builtin_bswap16(color);
     if (length > 15) {
         length = 15;
@@ -251,20 +263,52 @@ void display_write_span(int line, int column, const char *text, uint16_t color)
 #endif
 }
 
-void display_write_inverted(int line, const char *text, uint16_t color)
+void display_write_inverted(int line, const char *text, uint16_t color, int columns)
 {
 #if CONFIG_USB_WIFI_LARGE_FONT
-    if (!s_panel || line < 0 || line >= LCD_HEIGHT / LCD_LINE_HEIGHT) {
+    if (!s_panel || line < 0 || line >= LCD_HEIGHT / LCD_LINE_HEIGHT || columns <= 0) {
         return;
     }
-    uint16_t *line_pixels = s_framebuffer + line * LCD_LINE_HEIGHT * LCD_WIDTH;
+    if (columns > LCD_WIDTH / (ZX_FONT_WIDTH * LCD_SCALE)) {
+        columns = LCD_WIDTH / (ZX_FONT_WIDTH * LCD_SCALE);
+    }
+    uint16_t *line_pixels = s_framebuffer + line * LCD_LINE_HEIGHT * LCD_WIDTH +
+        LCD_TEXT_Y * LCD_WIDTH + LCD_TEXT_X;
     const uint16_t background = __builtin_bswap16(color);
-    for (int i = 0; i < LCD_WIDTH * LCD_GLYPH_HEIGHT; ++i) {
-        line_pixels[i] = background;
+    int width = columns * ZX_FONT_WIDTH * LCD_SCALE;
+    for (int y = 0; y < LCD_GLYPH_HEIGHT; ++y) {
+        for (int x = 0; x < width; ++x) {
+            line_pixels[y * LCD_WIDTH + x] = background;
+        }
     }
     draw_large_text(line, 0, text, DISPLAY_COLOR_BLACK);
 #else
+    (void)columns;
     display_write_line(line, text, color);
+#endif
+}
+
+void display_draw_project_qr(void)
+{
+#if CONFIG_USB_WIFI_LARGE_FONT
+    if (!s_panel) {
+        return;
+    }
+    const uint16_t foreground = __builtin_bswap16(DISPLAY_COLOR_GRAY);
+    for (int y = 0; y < PROJECT_QR_MODULES; ++y) {
+        for (int x = 0; x < QR_DRAW_MODULES; ++x) {
+            if (!project_qr_module(x, y)) {
+                continue;
+            }
+            for (int dy = 0; dy < QR_MODULE_SIZE; ++dy) {
+                for (int dx = 0; dx < QR_MODULE_SIZE; ++dx) {
+                    int px = QR_X + x * QR_MODULE_SIZE + dx;
+                    int py = QR_Y + y * QR_MODULE_SIZE + dy;
+                    s_framebuffer[py * LCD_WIDTH + px] = foreground;
+                }
+            }
+        }
+    }
 #endif
 }
 

@@ -473,7 +473,7 @@ static esp_err_t start_http_server(void)
 {
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.uri_match_fn = httpd_uri_match_wildcard;
-    config.max_uri_handlers = 8;
+    config.max_uri_handlers = 12;
     config.max_open_sockets = 4;
     config.lru_purge_enable = true;
     config.stack_size = 8192;
@@ -498,6 +498,18 @@ static esp_err_t start_http_server(void)
     const httpd_uri_t control_post = {
         .uri = "/__control", .method = HTTP_POST, .handler = handle_control_post,
     };
+    const httpd_uri_t config_get_upper = {
+        .uri = "/__CONFIG", .method = HTTP_GET, .handler = handle_config_get,
+    };
+    const httpd_uri_t config_post_upper = {
+        .uri = "/__CONFIG", .method = HTTP_POST, .handler = handle_config_post,
+    };
+    const httpd_uri_t control_get_upper = {
+        .uri = "/__CONTROL", .method = HTTP_GET, .handler = handle_control_get,
+    };
+    const httpd_uri_t control_post_upper = {
+        .uri = "/__CONTROL", .method = HTTP_POST, .handler = handle_control_post,
+    };
     const httpd_uri_t update_post = {
         .uri = "/__update", .method = HTTP_POST, .handler = handle_ota_post,
     };
@@ -505,6 +517,10 @@ static esp_err_t start_http_server(void)
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &config_post);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_get);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_post);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &config_get_upper);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &config_post_upper);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_get_upper);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_post_upper);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &update_post);
     if (err == ESP_OK) {
         err = webdav_register(server, s_settings.run_mode == SETTINGS_RUN_NETWORK);

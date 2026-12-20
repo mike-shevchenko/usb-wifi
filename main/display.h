@@ -17,5 +17,6 @@ esp_err_t display_init(void);
 void display_clear(void);
 void display_write_line(int line, const char *text, uint16_t color);
 void display_write_span(int line, int column, const char *text, uint16_t color);
-void display_write_inverted(int line, const char *text, uint16_t color);
+void display_write_inverted(int line, const char *text, uint16_t color, int columns);
+void display_draw_project_qr(void);
 void display_present(void);
