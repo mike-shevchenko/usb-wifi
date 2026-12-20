@@ -758,6 +758,8 @@ void storage_get_metrics(storage_metrics_t *metrics)
     metrics->queue_flushed = stats.flushed;
     metrics->queue_errors = stats.errors;
     metrics->queue_last_error = stats.last_error;
+    metrics->queue_batches = stats.batches;
+    metrics->queue_full_pages = stats.full_pages;
 }
 
 void storage_note_changed(void)

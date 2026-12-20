@@ -12,6 +12,8 @@ typedef struct {
     uint32_t flushed;
     uint32_t errors;
     uint32_t last_error;
+    uint32_t batches;
+    uint32_t full_pages;
 } write_queue_stats_t;
 
 esp_err_t write_queue_init(wl_handle_t handle);

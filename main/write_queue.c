@@ -11,6 +11,8 @@
 
 #define QUEUE_SECTORS 4096
 #define QUEUE_SECTOR_SIZE 512
+#define QUEUE_PAGE_SECTORS 8
+#define QUEUE_PAGE_SIZE (QUEUE_PAGE_SECTORS * QUEUE_SECTOR_SIZE)
 #define QUEUE_IDLE_MS 1000
 #define QUEUE_SPACE_TIMEOUT_US 2000000
 #define QUEUE_FLUSH_TIMEOUT_MS 300000
@@ -26,7 +28,7 @@ typedef struct {
 
 static queue_entry_t s_entries[QUEUE_SECTORS];
 static uint8_t *s_data;
-static uint8_t s_flush_data[QUEUE_SECTOR_SIZE];
+static uint8_t s_flush_data[QUEUE_PAGE_SIZE];
 static wl_handle_t s_handle = WL_INVALID_HANDLE;
 static SemaphoreHandle_t s_lock;
 static SemaphoreHandle_t s_medium_lock;
@@ -36,6 +38,8 @@ static uint32_t s_tail;
 static uint32_t s_count;
 static uint32_t s_high_water;
 static uint32_t s_flushed;
+static uint32_t s_batches;
+static uint32_t s_full_pages;
 static uint32_t s_errors;
 static esp_err_t s_last_error;
 static esp_err_t s_pending_error;
@@ -201,31 +205,52 @@ esp_err_t write_queue_write(uint32_t lba, const void *buffer, uint32_t sectors)
     return ESP_OK;
 }
 
-static bool next_flush(uint32_t *lba)
+static uint32_t next_flush(uint32_t *lba)
 {
-    bool selected = false;
+    uint32_t sectors = 0;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (s_count > 0 && !s_entries[s_head].flushing) {
-        queue_entry_t *entry = &s_entries[s_head];
-        entry->flushing = true;
-        *lba = entry->lba;
-        memcpy(s_flush_data, entry_data(s_head), QUEUE_SECTOR_SIZE);
-        selected = true;
+        *lba = s_entries[s_head].lba;
+        uint32_t limit = QUEUE_PAGE_SECTORS - *lba % QUEUE_PAGE_SECTORS;
+        if (limit > s_count) {
+            limit = s_count;
+        }
+        while (sectors < limit) {
+            uint32_t index = (s_head + sectors) % QUEUE_SECTORS;
+            queue_entry_t *entry = &s_entries[index];
+            if (!entry->valid || entry->flushing || entry->lba != *lba + sectors) {
+                break;
+            }
+            entry->flushing = true;
+            memcpy(s_flush_data + (size_t)sectors * QUEUE_SECTOR_SIZE,
+                entry_data(index), QUEUE_SECTOR_SIZE);
+            ++sectors;
+        }
     }
     xSemaphoreGive(s_lock);
-    return selected;
+    return sectors;
 }
 
-static void complete_flush(esp_err_t error)
+static void complete_flush(esp_err_t error, uint32_t sectors)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    queue_entry_t *entry = &s_entries[s_head];
-    entry->flushing = false;
+    bool full_page = sectors == QUEUE_PAGE_SECTORS &&
+        s_entries[s_head].lba % QUEUE_PAGE_SECTORS == 0;
+    for (uint32_t sector = 0; sector < sectors; ++sector) {
+        uint32_t index = (s_head + sector) % QUEUE_SECTORS;
+        s_entries[index].flushing = false;
+    }
     if (error == ESP_OK) {
-        entry->valid = false;
-        s_head = (s_head + 1) % QUEUE_SECTORS;
-        --s_count;
-        ++s_flushed;
+        for (uint32_t sector = 0; sector < sectors; ++sector) {
+            s_entries[s_head].valid = false;
+            s_head = (s_head + 1) % QUEUE_SECTORS;
+            --s_count;
+            ++s_flushed;
+        }
+        ++s_batches;
+        if (full_page) {
+            ++s_full_pages;
+        }
         if (s_count == 0) {
             s_force_flush = false;
         }
@@ -239,16 +264,16 @@ static void complete_flush(esp_err_t error)
     xSemaphoreGive(s_lock);
 }
 
-static void flush_entry(uint32_t lba)
+static void flush_batch(uint32_t lba, uint32_t sectors)
 {
+    size_t address = (size_t)lba * QUEUE_SECTOR_SIZE;
+    size_t size = (size_t)sectors * QUEUE_SECTOR_SIZE;
     xSemaphoreTake(s_medium_lock, portMAX_DELAY);
-    esp_err_t error = wl_erase_range(s_handle, (size_t)lba * QUEUE_SECTOR_SIZE,
-        QUEUE_SECTOR_SIZE);
+    esp_err_t error = wl_erase_range(s_handle, address, size);
     if (error == ESP_OK) {
-        error = wl_write(s_handle, (size_t)lba * QUEUE_SECTOR_SIZE,
-            s_flush_data, QUEUE_SECTOR_SIZE);
+        error = wl_write(s_handle, address, s_flush_data, size);
     }
-    complete_flush(error);
+    complete_flush(error, sectors);
     xSemaphoreGive(s_medium_lock);
 }
 
@@ -272,8 +297,9 @@ static void worker_task(void *argument)
             continue;
         }
         uint32_t lba;
-        if (next_flush(&lba)) {
-            flush_entry(lba);
+        uint32_t sectors = next_flush(&lba);
+        if (sectors > 0) {
+            flush_batch(lba, sectors);
         }
     }
 }
@@ -322,6 +348,8 @@ void write_queue_get_stats(write_queue_stats_t *stats)
     stats->flushed = s_flushed;
     stats->errors = s_errors;
     stats->last_error = (uint32_t)s_last_error;
+    stats->batches = s_batches;
+    stats->full_pages = s_full_pages;
     xSemaphoreGive(s_lock);
 }
 
