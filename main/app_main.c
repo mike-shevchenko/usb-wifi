@@ -98,7 +98,7 @@ static const char *network_state_text(void)
         return "Station";
     }
     if (network_ap_active()) {
-        return s_settings.ssid[0] ? "AP+RETRY" : "SETUP AP";
+        return s_settings.ssid[0] ? "AP+RETRY" : "AP SETUP";
     }
     return "CONNECTING";
 }
