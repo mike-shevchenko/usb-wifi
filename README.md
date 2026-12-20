@@ -6,6 +6,10 @@ The USB implementation is derived from [Espressif's TinyUSB mass-storage example
 
 ## Quick start on Windows
 
+- To flash a new device, download [`esptool.exe`](https://github.com/mike-shevchenko/usb-wifi/releases/download/1.0/esptool.exe) and [`usb-wifi-drive-1.0.bin`](https://github.com/mike-shevchenko/usb-wifi/releases/download/1.0/usb-wifi-drive-1.0.bin). Connect the board in bootloader mode (hold **BOOT**, tap **RESET**, then release **BOOT**), replace `COM5` with its port, and run this command in the download directory:
+  ```cmd
+  esptool.exe --chip esp32s3 --port COM5 --baud 460800 write_flash 0x0 usb-wifi-drive-1.0.bin
+  ```
 - Plug in the device.
 - Connect to its Wi-Fi Access Point using the name and password shown on the screen.
 - Open `<device_ip>/-config` in a browser. Enter your Wi-Fi credentials and click **Save configuration**, then **Restart now**.
