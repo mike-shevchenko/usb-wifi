@@ -116,29 +116,10 @@ static void format_capacity(char *text, size_t size, uint64_t capacity)
     }
 }
 
-static void format_ip(char *output, size_t size, const char *address)
-{
-    strlcpy(output, address, size);
-    size_t length = strlen(output);
-    int component = 0;
-    while (length > 13 && component < (int)length) {
-        char *dot = strchr(output + component, '.');
-        if (!dot) {
-            break;
-        }
-        int digits = dot - (output + component);
-        if (digits == 3) {
-            memmove(dot, dot + 1, strlen(dot));
-            --length;
-        }
-        component += digits + (digits == 3 ? 0 : 1);
-    }
-}
-
 static void show_main_screen(void)
 {
     char line[32];
-    display_write_line(0, " ^ MENU/ACT", DISPLAY_COLOR_GRAY);
+    display_write_line(0, " ^ MENU/ACT", DISPLAY_COLOR_RED);
     display_write_line(1, "USB-WIFI", DISPLAY_COLOR_WHITE);
     display_write_span(1, 9, s_settings.run_mode == SETTINGS_RUN_USB ? "PLUG" : "EJCT",
         s_settings.run_mode == SETTINGS_RUN_USB ? DISPLAY_COLOR_GREEN : DISPLAY_COLOR_BLUE);
@@ -158,8 +139,11 @@ static void show_main_screen(void)
     } else {
         char address[16];
         network_ip_address(address, sizeof(address));
-        format_ip(line, sizeof(line), address);
-        display_write_line(4, line, DISPLAY_COLOR_CYAN);
+        if (strlen(address) > 13) {
+            display_write_scrolling(4, address, s_scroll_offset, DISPLAY_COLOR_CYAN);
+        } else {
+            display_write_line(4, address, DISPLAY_COLOR_CYAN);
+        }
     }
 }
 
@@ -171,7 +155,7 @@ static void show_menu_screen(void)
         s_settings.run_mode == SETTINGS_RUN_USB ? "EJECT" : "PLUG IN",
         "HELP",
     };
-    display_write_line(0, " ^ HOLD: ACT", DISPLAY_COLOR_GRAY);
+    display_write_line(0, " ^ HOLD: ACT", DISPLAY_COLOR_RED);
     for (int i = 0; i < 4; ++i) {
         if (i == s_menu_selection) {
             display_write_inverted(i + 1, items[i], DISPLAY_COLOR_YELLOW, 9);
@@ -184,9 +168,17 @@ static void show_menu_screen(void)
 
 static void show_info_screen(void)
 {
-    display_write_line(0, " ^ RETURN", DISPLAY_COLOR_GRAY);
+    char address[16];
+    char explorer[32];
+    network_ip_address(address, sizeof(address));
+    snprintf(explorer, sizeof(explorer), "//%s", address);
+    display_write_line(0, " ^ RETURN", DISPLAY_COLOR_RED);
     display_write_scrolling(1, "net start WebClient", s_scroll_offset, DISPLAY_COLOR_GRAY);
-    display_write_line(2, "//192.168.4.1", DISPLAY_COLOR_CYAN);
+    if (strlen(explorer) > 13) {
+        display_write_scrolling(2, explorer, s_scroll_offset, DISPLAY_COLOR_CYAN);
+    } else {
+        display_write_line(2, explorer, DISPLAY_COLOR_CYAN);
+    }
     display_write_line(3, "IP/-plug-in", DISPLAY_COLOR_GRAY);
     display_write_line(4, "IP/-eject", DISPLAY_COLOR_GRAY);
 }
@@ -194,7 +186,7 @@ static void show_info_screen(void)
 static void show_setup_ap_screen(void)
 {
     char line[32];
-    display_write_line(0, " ^ RETURN", DISPLAY_COLOR_GRAY);
+    display_write_line(0, " ^ RETURN", DISPLAY_COLOR_RED);
     display_write_line(1, network_ap_ssid(), DISPLAY_COLOR_GREEN);
     snprintf(line, sizeof(line), "PW:%s", CONFIG_USB_WIFI_AP_PASSWORD);
     display_write_line(2, line, DISPLAY_COLOR_CYAN);
@@ -215,8 +207,10 @@ static void show_status(void)
     char current[192];
     char address[16];
     network_ip_address(address, sizeof(address));
-    if (s_ui_screen == UI_INFO) {
-        ++s_scroll_offset;
+    bool scroll_main_ip = s_ui_screen == UI_MAIN && !storage_error()[0] &&
+        (network_station_connected() || network_disconnect_reason() == 0) && strlen(address) > 13;
+    if (s_ui_screen == UI_INFO || scroll_main_ip) {
+        s_scroll_offset += 8;
     } else {
         s_scroll_offset = 0;
     }

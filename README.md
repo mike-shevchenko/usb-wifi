@@ -4,6 +4,18 @@ Firmware for the Waveshare ESP32-S3-LCD-1.47 board. It presents an internal-flas
 
 The USB implementation is derived from [Espressif's TinyUSB mass-storage example](https://github.com/espressif/esp-idf/tree/v5.3/examples/peripherals/usb/device/tusb_msc). Board pins and display selection follow the [Waveshare board documentation](https://www.waveshare.com/wiki/ESP32-S3-LCD-1.47). The display is the onboard 172x320 ST7789 LCD.
 
+## Quick start on Windows
+
+- Plug in the device.
+- Connect to its Wi-Fi Access Point using the name and password shown on the screen.
+- Open `<device_ip>/-config` in a browser. Enter your Wi-Fi credentials and click **Save configuration**, then **Restart now**.
+- After restart, check the screen for the device's IP address.
+- In cmd as Administrator, run `net start WebClient`.
+- To upload or download files, type `<device_ip>` in the address bar of a browser or any folder.
+- To control USB attachment:
+  - Open `<device_ip>/-eject` to virtually eject the USB drive from the host, enabling access from the PC.
+  - Open `<device_ip>/-plug-in` to virtually plug the USB drive into the host, disabling access from the PC.
+
 ## Design
 
 The same FAT volume must never be modified by the USB host and ESP32 at the same time. The firmware therefore has two persistent storage modes:
@@ -56,6 +68,8 @@ The flash map contains two 1.5 MB OTA application slots and an 8 KB OTA selectio
 ## Display font generation
 
 The default `USB_WIFI_LARGE_FONT` display uses the ZX Cyr 6x8 font at 4x scale in landscape orientation, with a centered grid of 13 columns and 5 rows. Its byte encoding follows FlashFloppy's reduced Cyrillic set: ASCII at `0x20-0x7E`, 64 Russian letters in KOI8-R order at `0xC0-0xFF`, and a hollow-square fallback at `0x7F`. Each glyph is eight uncompressed row bytes. The main screen shows current PLUG/EJCT state, storage parameters, network state, and IP or error. Short BOOT opens MENU; BOOT hold changes the drive state. MENU uses short presses to cycle through RETURN, SET UP AP, the state action, and HELP, with a hold to activate. HELP shows Windows WebClient, Explorer, and browser instructions. Transient screens carry a bright-red KOI8-R museum banner. Leaving explicit AP SETUP restarts in station mode. The legacy portrait layout remains available by disabling `USB_WIFI_LARGE_FONT`.
+
+The backlight uses 20 kHz hardware PWM at 50% duty to reduce its average power consumption.
 
 MENU also shows a version-2-L QR code using 3x3-pixel modules. It encodes `HTTP://MUSEUM.COMPUTER/RE/USB-WIFI` in uppercase alphanumeric mode; the lowercase byte form would not fit version 2. Regenerate its packed C data from the editable 33x33 PNG with:
 

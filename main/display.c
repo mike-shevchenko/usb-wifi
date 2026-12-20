@@ -3,7 +3,7 @@
 #include <ctype.h>
 #include <string.h>
 
-#include "driver/gpio.h"
+#include "driver/ledc.h"
 #include "driver/spi_master.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
@@ -38,6 +38,8 @@
 #define LCD_PIN_DC 41
 #define LCD_PIN_RST 39
 #define LCD_PIN_BACKLIGHT 48
+#define LCD_BACKLIGHT_FREQUENCY 20000
+#define LCD_BACKLIGHT_DUTY 128
 
 static esp_lcd_panel_handle_t s_panel;
 static uint16_t s_framebuffer[LCD_WIDTH * LCD_HEIGHT];
@@ -110,6 +112,31 @@ static void get_glyph(char character, uint8_t glyph[5])
 }
 #endif
 
+static esp_err_t init_backlight(void)
+{
+    const ledc_timer_config_t timer = {
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .duty_resolution = LEDC_TIMER_8_BIT,
+        .timer_num = LEDC_TIMER_0,
+        .freq_hz = LCD_BACKLIGHT_FREQUENCY,
+        .clk_cfg = LEDC_AUTO_CLK,
+    };
+    esp_err_t err = ledc_timer_config(&timer);
+    if (err != ESP_OK) {
+        return err;
+    }
+    const ledc_channel_config_t channel = {
+        .gpio_num = LCD_PIN_BACKLIGHT,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = LEDC_CHANNEL_0,
+        .intr_type = LEDC_INTR_DISABLE,
+        .timer_sel = LEDC_TIMER_0,
+        .duty = LCD_BACKLIGHT_DUTY,
+        .hpoint = 0,
+    };
+    return ledc_channel_config(&channel);
+}
+
 esp_err_t display_init(void)
 {
     const spi_bus_config_t bus_config = {
@@ -161,8 +188,10 @@ esp_err_t display_init(void)
 #endif
     esp_lcd_panel_disp_on_off(s_panel, true);
 
-    gpio_set_direction(LCD_PIN_BACKLIGHT, GPIO_MODE_OUTPUT);
-    gpio_set_level(LCD_PIN_BACKLIGHT, 1);
+    err = init_backlight();
+    if (err != ESP_OK) {
+        return err;
+    }
     display_clear();
     display_present();
     return ESP_OK;
