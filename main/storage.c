@@ -53,6 +53,8 @@ static portMUX_TYPE s_metrics_lock = portMUX_INITIALIZER_UNLOCKED;
 static storage_metrics_t s_metrics;
 static uint32_t s_last_usb_io_ms;
 static bool s_usb_io_seen;
+static uint32_t s_last_usb_write_ms;
+static bool s_usb_write_io_seen;
 
 static tusb_desc_device_t s_device_descriptor = {
     .bLength = sizeof(tusb_desc_device_t),
@@ -265,6 +267,15 @@ static esp_err_t usb_write(uint32_t lba, uint32_t offset, const void *buffer, ui
     return err;
 }
 
+static void note_usb_write(void)
+{
+    uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    portENTER_CRITICAL(&s_metrics_lock);
+    s_last_usb_write_ms = now;
+    s_usb_write_io_seen = true;
+    portEXIT_CRITICAL(&s_metrics_lock);
+}
+
 // Report medium and delayed queue failures through SCSI return codes.
 int32_t __wrap_tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
     void *buffer, uint32_t bufsize)
@@ -282,6 +293,7 @@ int32_t __wrap_tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset,
 {
     (void)lun;
     note_usb_io();
+    note_usb_write();
     int64_t started = esp_timer_get_time();
     esp_err_t err = usb_write(lba, offset, buffer, bufsize);
     record_metric(&s_metrics.usb_write, started);
@@ -771,6 +783,8 @@ void storage_get_metrics(storage_metrics_t *metrics)
     *metrics = s_metrics;
     metrics->usb_io_seen = s_usb_io_seen;
     metrics->usb_idle_ms = s_usb_io_seen ? now - s_last_usb_io_ms : 0;
+    metrics->usb_write_io_seen = s_usb_write_io_seen;
+    metrics->usb_write_idle_ms = s_usb_write_io_seen ? now - s_last_usb_write_ms : 0;
     portEXIT_CRITICAL(&s_metrics_lock);
     write_queue_stats_t stats;
     write_queue_get_stats(&stats);

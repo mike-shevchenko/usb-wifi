@@ -254,6 +254,7 @@ static esp_err_t handle_config_get(httpd_req_t *request)
         "<h2>Remote control</h2><pre>curl http://DEVICE/-control\n"
         "curl -d action=network http://DEVICE/-control\n"
         "curl -d action=usb http://DEVICE/-control\n"
+        "curl -d action=flush http://DEVICE/-control\n"
         "curl -d action=replug http://DEVICE/-control</pre>"
         "<p><a href=\"/\">Browse files in network mode</a></p>");
     return httpd_resp_sendstr_chunk(request, NULL);
@@ -321,6 +322,13 @@ static esp_err_t handle_control_get(httpd_req_t *request)
     } else {
         strlcpy(usb_idle, "null", sizeof(usb_idle));
     }
+    char usb_write_idle[16];
+    if (metrics.usb_write_io_seen) {
+        snprintf(usb_write_idle, sizeof(usb_write_idle), "%" PRIu32,
+            metrics.usb_write_idle_ms);
+    } else {
+        strlcpy(usb_write_idle, "null", sizeof(usb_write_idle));
+    }
     snprintf(response, sizeof(response),
         "{\"mode\":\"%s\",\"storage\":{\"ready\":%s,\"media\":\"%s\","
         "\"filesystem\":\"%s\",\"capacity\":%" PRIu64 ",\"free\":%" PRIu64 "},"
@@ -340,7 +348,7 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         "\"write_queue\":[%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 ",%" PRIu32
         ",%" PRIu32 ",%" PRIu32 ",%" PRIu32 "],"
         "\"queue_read_lock\":[%" PRIu32 ",%" PRIu32 ",%llu],"
-        "\"usb_idle_ms\":%s},"
+        "\"usb_idle_ms\":%s,\"usb_write_idle_ms\":%s},"
         "\"firmware\":{\"version\":\"%s\",\"running\":\"%s\","
         "\"update_pending\":%s,\"restart_pending\":%s,\"received\":%u,"
         "\"total\":%u,\"target\":\"%s\",\"error\":\"%s\"}}\n",
@@ -375,7 +383,7 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         metrics.queue_errors, metrics.queue_last_error, metrics.queue_batches,
         metrics.queue_full_pages, metrics.queue_full_events,
         metrics.queue_read_lock.count, metrics.queue_read_lock.max_us,
-        (unsigned long long)metrics.queue_read_lock.total_us, usb_idle,
+        (unsigned long long)metrics.queue_read_lock.total_us, usb_idle, usb_write_idle,
         ota_status.version, ota_status.running, ota_status.pending ? "true" : "false",
         ota_status.restart_pending ? "true" : "false", (unsigned)ota_status.received,
         (unsigned)ota_status.total, ota_status.target, ota_status.error);
@@ -489,6 +497,21 @@ static esp_err_t handle_control_post(httpd_req_t *request)
     }
     if (s_restart_pending || s_replug_pending || ota_is_pending()) {
         return send_text(request, "409 Conflict", "text/plain", "Operation already pending");
+    }
+    if (strcmp(action, "flush") == 0) {
+        if (s_settings.run_mode != SETTINGS_RUN_USB || !storage_is_ready()) {
+            return send_text(request, "409 Conflict", "text/plain",
+                "Flush requires ready storage in USB mode");
+        }
+        storage_pause_writes();
+        esp_err_t err = storage_flush();
+        storage_resume_writes();
+        if (err != ESP_OK) {
+            return send_text(request, "500 Internal Server Error", "text/plain",
+                "Cannot flush USB writes");
+        }
+        return send_text(request, "200 OK", "application/json",
+            "{\"status\":\"flushed\"}\n");
     }
     if (strcmp(action, "replug") == 0) {
         if (s_settings.run_mode != SETTINGS_RUN_USB || !storage_is_ready()) {

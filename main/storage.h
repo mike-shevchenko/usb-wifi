@@ -37,6 +37,8 @@ typedef struct {
     storage_io_metric_t queue_read_lock;
     uint32_t usb_idle_ms;
     bool usb_io_seen;
+    uint32_t usb_write_idle_ms;
+    bool usb_write_io_seen;
 } storage_metrics_t;
 
 esp_err_t storage_init(const settings_t *settings);
