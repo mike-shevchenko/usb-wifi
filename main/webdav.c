@@ -715,7 +715,7 @@ static esp_err_t handle_webdav(httpd_req_t *request)
     }
     if (!s_storage_enabled || !storage_is_ready()) {
         return send_status(request, "503 Service Unavailable",
-            storage_is_ready() ? "Switch to network mode before using WebDAV" : storage_error());
+            storage_is_ready() ? "Switch to Wi-Fi mode before using WebDAV" : storage_error());
     }
 
     char uri[WEBDAV_PATH_SIZE];

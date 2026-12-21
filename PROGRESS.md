@@ -6,7 +6,7 @@ Make network-USB-network transitions deterministic for unattended experiments, w
 
 ## Current state
 
-Firmware 1.0.2 is running on `ota_0` in network/uSD mode; internal FAT16 and uSD FAT16 have both passed repeated cycles. It adds `usb_write_idle_ms` and a USB-only `flush` action. Both `flush` and `network` pause new queued writes and return success only after a forced drain; failure does not change mode. `tools/autonomous_cycle.py` provides polled mode readiness, stable WRITE10-idle detection, explicit flush, upload, download, and SHA-256 verification without third-party packages. Polling requires restart and replug flags to be clear after finding a ready target mode.
+Firmware 1.0.2 is running on `ota_0` in network/uSD mode; internal FAT16 and uSD FAT16 have both passed repeated cycles. It adds `usb_write_idle_ms` and a USB-only `flush` action. Both `flush` and `wifi` pause new queued writes and return success only after a forced drain; failure does not change mode. `tools/autonomous_cycle.py` provides polled mode readiness, stable WRITE10-idle detection, explicit flush, upload, download, and SHA-256 verification without third-party packages. Polling requires restart and replug flags to be clear after finding a ready target mode.
 
 ## Next steps
 
@@ -27,13 +27,13 @@ python tools/autonomous_cycle.py --url http://10.1.30.125 host-io
 # Run the Gotek workload here. Do not use generic USB idle as write idle.
 python tools/autonomous_cycle.py --url http://10.1.30.125 write-idle --ms 2000 --samples 3
 python tools/autonomous_cycle.py --url http://10.1.30.125 status
-python tools/autonomous_cycle.py --url http://10.1.30.125 mode network
+python tools/autonomous_cycle.py --url http://10.1.30.125 mode wifi
 python tools/autonomous_cycle.py --url http://10.1.30.125 verify image.hfe
 python tools/autonomous_cycle.py --url http://10.1.30.125 mode usb
 python tools/autonomous_cycle.py --url http://10.1.30.125 host-io
 ```
 
-For an image intentionally modified by the host, use `download` and compare against the expected experiment result instead of `verify` against the original. The `mode network` response is the persistence barrier; a nonzero queue after write-idle is expected and does not require a fixed sleep. Use `flush` instead when the drive must remain in USB mode. Save the pre-drain `status` output because mode-change restarts reset cumulative metrics.
+For an image intentionally modified by the host, use `download` and compare against the expected experiment result instead of `verify` against the original. The `mode wifi` response is the persistence barrier; a nonzero queue after write-idle is expected and does not require a fixed sleep. Use `flush` instead when the drive must remain in USB mode. Save the pre-drain `status` output because mode-change restarts reset cumulative metrics.
 
 ## Verification
 
@@ -49,5 +49,5 @@ For an image intentionally modified by the host, use `download` and compare agai
 - FFLOG shows successful full-speed MSC enumeration and `FAYA-STRESS.HFE` selection after both no-progress attempts. The later sections contain no RDATA underrun or medium error; a host `USB UnrecoveredError` line is followed by clean re-enumeration. The failure to start IKP is therefore not attributed to usb-wifi startup or the repaired phase cable.
 - The coordinated Agat power cycle restarted the workload successfully. The first real copy reached 4768 WRITE10 callbacks and 4219 pending sectors with zero queue errors; the background write-idle monitor completed normally.
 - Re-plug remained pending during its pre-disconnect forced drain, then completed with `replug_pending=false` and all 4219 sectors flushed. Documentation now describes this timing explicitly. A final network barrier drained 11 newer sectors, preserved the 4 MiB test-file hash, and retrieved the resulting HFE with SHA-256 `241f5602a5c503a7dd428bd9963b5113f72037cf68571588ecd8313be5659487`.
-- The host could not start a second consecutive copy, so a temporary 512-sector test build exercised the same saturation/backpressure code. It reached high-water 512, 13 full events, 3949 WRITE10 callbacks, and 4375 flushed sectors with zero queue errors. The final three sectors drained through `mode network`, and the 4 MiB control file retained its expected hash. Saturation evidence: `build/autonomy-sat512-final-usb.json`, `build/autonomy-sat512-write-idle.log`, and `build/autonomy-sat512-fflog.txt`.
+- The host could not start a second consecutive copy, so a temporary 512-sector test build exercised the same saturation/backpressure code. It reached high-water 512, 13 full events, 3949 WRITE10 callbacks, and 4375 flushed sectors with zero queue errors. The final three sectors drained through `mode wifi`, and the 4 MiB control file retained its expected hash. Saturation evidence: `build/autonomy-sat512-final-usb.json`, `build/autonomy-sat512-write-idle.log`, and `build/autonomy-sat512-fflog.txt`.
 - Production 1.0.2 was rebuilt and restored on `ota_0` in network/uSD mode. Its binary SHA-256 is `16adcee4d70a8fbdcf042b6913a603d79b464faaae0fedaf0f6640f392742c3d`. The saturation-test result HFE and FFLOG were retrieved before restoration.

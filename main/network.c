@@ -252,11 +252,11 @@ static esp_err_t handle_config_get(httpd_req_t *request)
         "<p><button type=submit>Save configuration</button></p></form>"
         "<p>After saving, POST action=restart to /-control, or press RESET.</p>"
         "<h2>Remote control</h2><pre>curl http://DEVICE/-control\n"
-        "curl -d action=network http://DEVICE/-control\n"
+        "curl -d action=wifi http://DEVICE/-control\n"
         "curl -d action=usb http://DEVICE/-control\n"
         "curl -d action=flush http://DEVICE/-control\n"
         "curl -d action=replug http://DEVICE/-control</pre>"
-        "<p><a href=\"/\">Browse files in network mode</a></p>");
+        "<p><a href=\"/\">Browse files in Wi-Fi mode</a></p>");
     return httpd_resp_sendstr_chunk(request, NULL);
 }
 
@@ -352,7 +352,7 @@ static esp_err_t handle_control_get(httpd_req_t *request)
         "\"firmware\":{\"version\":\"%s\",\"running\":\"%s\","
         "\"update_pending\":%s,\"restart_pending\":%s,\"received\":%u,"
         "\"total\":%u,\"target\":\"%s\",\"error\":\"%s\"}}\n",
-        s_settings.run_mode == SETTINGS_RUN_USB ? "usb" : "network",
+        s_settings.run_mode == SETTINGS_RUN_USB ? "usb" : "wifi",
         storage_is_ready() ? "true" : "false", storage_is_sd() ? "sd" : "internal",
         storage_fat_name(), storage_capacity_bytes(), storage_free_bytes(),
         network_state(), address, network_station_connected() ? "true" : "false",
@@ -412,8 +412,8 @@ static void replug_task(void *argument)
 static esp_err_t send_mode_page(httpd_req_t *request, settings_run_mode_t mode,
     bool restarting)
 {
-    const char *action = mode == SETTINGS_RUN_USB ? "Plug-in" : "Eject";
-    const char *target = mode == SETTINGS_RUN_USB ? "USB Mass Storage" : "WebDAV";
+    const char *action = mode == SETTINGS_RUN_USB ? "USB" : "Wi-Fi";
+    const char *target = mode == SETTINGS_RUN_USB ? "USB Mass Storage" : "Wi-Fi file access";
     char body[512];
     if (restarting) {
         snprintf(body, sizeof(body),
@@ -469,7 +469,7 @@ static esp_err_t change_mode(httpd_req_t *request, settings_run_mode_t mode,
         "{\"status\":\"restarting\",\"delay_ms\":1000}\n");
 }
 
-static esp_err_t handle_eject_get(httpd_req_t *request)
+static esp_err_t handle_wifi_get(httpd_req_t *request)
 {
     if (s_restart_pending || s_replug_pending || ota_is_pending()) {
         return send_text(request, "409 Conflict", "text/plain", "Operation already pending");
@@ -477,7 +477,7 @@ static esp_err_t handle_eject_get(httpd_req_t *request)
     return change_mode(request, SETTINGS_RUN_NETWORK, true, false);
 }
 
-static esp_err_t handle_plug_in_get(httpd_req_t *request)
+static esp_err_t handle_usb_get(httpd_req_t *request)
 {
     if (s_restart_pending || s_replug_pending || ota_is_pending()) {
         return send_text(request, "409 Conflict", "text/plain", "Operation already pending");
@@ -529,7 +529,7 @@ static esp_err_t handle_control_post(httpd_req_t *request)
             "{\"status\":\"replugging\",\"disconnect_ms\":1000}\n");
     }
     settings_run_mode_t mode = s_settings.run_mode;
-    if (strcmp(action, "network") == 0) {
+    if (strcmp(action, "wifi") == 0) {
         mode = SETTINGS_RUN_NETWORK;
     } else if (strcmp(action, "usb") == 0) {
         mode = SETTINGS_RUN_USB;
@@ -591,11 +591,11 @@ static esp_err_t start_http_server(void)
     const httpd_uri_t update_post = {
         .uri = "/-update", .method = HTTP_POST, .handler = handle_ota_post,
     };
-    const httpd_uri_t eject_get = {
-        .uri = "/-eject", .method = HTTP_GET, .handler = handle_eject_get,
+    const httpd_uri_t wifi_get = {
+        .uri = "/-wifi", .method = HTTP_GET, .handler = handle_wifi_get,
     };
-    const httpd_uri_t plug_in_get = {
-        .uri = "/-plug-in", .method = HTTP_GET, .handler = handle_plug_in_get,
+    const httpd_uri_t usb_get = {
+        .uri = "/-usb", .method = HTTP_GET, .handler = handle_usb_get,
     };
     err = httpd_register_uri_handler(server, &config_get);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &config_post);
@@ -606,8 +606,8 @@ static esp_err_t start_http_server(void)
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_get_upper);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &control_post_upper);
     if (err == ESP_OK) err = httpd_register_uri_handler(server, &update_post);
-    if (err == ESP_OK) err = httpd_register_uri_handler(server, &eject_get);
-    if (err == ESP_OK) err = httpd_register_uri_handler(server, &plug_in_get);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &wifi_get);
+    if (err == ESP_OK) err = httpd_register_uri_handler(server, &usb_get);
     if (err == ESP_OK) {
         err = webdav_register(server, s_settings.run_mode == SETTINGS_RUN_NETWORK);
     }

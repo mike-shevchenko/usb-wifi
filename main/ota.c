@@ -59,7 +59,7 @@ esp_err_t ota_handle_post(httpd_req_t *request)
 {
     if (!s_enabled) {
         return send_response(request, "409 Conflict", "text/plain",
-            "Firmware updates require network mode");
+            "Firmware updates require Wi-Fi mode");
     }
     if (s_pending) {
         return send_response(request, "409 Conflict", "text/plain", "Update already pending");

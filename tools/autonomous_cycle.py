@@ -70,7 +70,7 @@ def require_mode(base, mode):
 
 
 def change_mode(base, mode):
-    timeout = 360 if mode == "network" else 30
+    timeout = 360 if mode == "wifi" else 30
     response = request(base, method="POST", action=mode, timeout=timeout)
     state = wait_mode(base, mode)
     emit("mode", mode=mode, response=json.loads(response), firmware=state["firmware"],
@@ -169,7 +169,7 @@ def remote_digest(base, path, timeout=120):
 
 
 def upload(base, local, remote):
-    require_mode(base, "network")
+    require_mode(base, "wifi")
     path = remote_path(local, remote)
     size, expected = local_digest(local)
     request(base, method="PUT", path=path, data=local.read_bytes(), timeout=600)
@@ -180,7 +180,7 @@ def upload(base, local, remote):
 
 
 def verify(base, local, remote):
-    require_mode(base, "network")
+    require_mode(base, "wifi")
     path = remote_path(local, remote)
     size, expected = local_digest(local)
     actual_size, actual = remote_digest(base, path)
@@ -190,7 +190,7 @@ def verify(base, local, remote):
 
 
 def download(base, remote, local):
-    require_mode(base, "network")
+    require_mode(base, "wifi")
     path = "/" + urllib.parse.quote(remote.lstrip("/"), safe="/")
     try:
         with urllib.request.urlopen(base + path, timeout=180) as response:
@@ -208,11 +208,11 @@ def parse_args():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status")
     wait = commands.add_parser("wait")
-    wait.add_argument("mode", choices=("network", "usb"))
+    wait.add_argument("mode", choices=("wifi", "usb"))
     host = commands.add_parser("host-io")
     host.add_argument("--timeout", type=float, default=60)
     mode = commands.add_parser("mode")
-    mode.add_argument("mode", choices=("network", "usb"))
+    mode.add_argument("mode", choices=("wifi", "usb"))
     commands.add_parser("flush")
     idle = commands.add_parser("write-idle")
     idle.add_argument("--ms", type=int, default=2000)

@@ -120,9 +120,14 @@ static void show_main_screen(void)
 {
     char line[32];
     display_write_line(0, " ^ MENU/ACT", DISPLAY_COLOR_RED);
-    display_write_line(1, "USB-WIFI", DISPLAY_COLOR_WHITE);
-    display_write_span(1, 9, s_settings.run_mode == SETTINGS_RUN_USB ? "PLUG" : "EJCT",
-        s_settings.run_mode == SETTINGS_RUN_USB ? DISPLAY_COLOR_GREEN : DISPLAY_COLOR_BLUE);
+    display_write_line(1, "", DISPLAY_COLOR_GRAY);
+    uint16_t usb_color = s_settings.run_mode == SETTINGS_RUN_USB ?
+        DISPLAY_COLOR_YELLOW : DISPLAY_COLOR_GRAY;
+    uint16_t wifi_color = s_settings.run_mode == SETTINGS_RUN_USB ?
+        DISPLAY_COLOR_GRAY : DISPLAY_COLOR_YELLOW;
+    display_write_span(1, 0, "USB", usb_color);
+    display_write_span(1, 3, "-", DISPLAY_COLOR_WHITE);
+    display_write_span(1, 4, "WIFI", wifi_color);
 
     display_write_line(2, "", DISPLAY_COLOR_GRAY);
     display_write_span(2, 0, storage_fat_name(), DISPLAY_COLOR_CYAN);
@@ -152,7 +157,7 @@ static void show_menu_screen(void)
     const char *items[4] = {
         "RETURN",
         "SET UP AP",
-        s_settings.run_mode == SETTINGS_RUN_USB ? "EJECT" : "PLUG IN",
+        s_settings.run_mode == SETTINGS_RUN_USB ? "TO WIFI" : "TO USB",
         "HELP",
     };
     display_write_line(0, " ^ HOLD: ACT", DISPLAY_COLOR_RED);
@@ -179,8 +184,8 @@ static void show_info_screen(void)
     } else {
         display_write_line(2, explorer, DISPLAY_COLOR_CYAN);
     }
-    display_write_line(3, "IP/-plug-in", DISPLAY_COLOR_GRAY);
-    display_write_line(4, "IP/-eject", DISPLAY_COLOR_GRAY);
+    display_write_line(3, "IP/-usb", DISPLAY_COLOR_GRAY);
+    display_write_line(4, "IP/-wifi", DISPLAY_COLOR_GRAY);
 }
 
 static void show_setup_ap_screen(void)
