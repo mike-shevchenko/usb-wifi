@@ -6,9 +6,9 @@ The USB implementation is derived from [Espressif's TinyUSB mass-storage example
 
 ## Quick start on Windows
 
-- To flash a new device, download [`esptool.exe`](https://github.com/mike-shevchenko/usb-wifi/releases/download/1.1/esptool.exe) and [`usb-wifi-drive-1.1.bin`](https://github.com/mike-shevchenko/usb-wifi/releases/download/1.1/usb-wifi-drive-1.1.bin). Connect the board in bootloader mode (hold **BOOT**, tap **RESET**, then release **BOOT**), replace `COM5` with its port, and run this command in the download directory:
+- To flash a new device, download [`esptool.exe`](https://github.com/mike-shevchenko/usb-wifi/releases/download/1.2/esptool.exe) and [`usb-wifi-drive-1.2.bin`](https://github.com/mike-shevchenko/usb-wifi/releases/download/1.2/usb-wifi-drive-1.2.bin). Connect the board in bootloader mode (hold **BOOT**, tap **RESET**, then release **BOOT**), replace `COM5` with its port, and run this command in the download directory:
   ```cmd
-  esptool.exe --chip esp32s3 --port COM5 --baud 460800 write_flash 0x0 usb-wifi-drive-1.1.bin
+  esptool.exe --chip esp32s3 --port COM5 --baud 460800 write_flash 0x0 usb-wifi-drive-1.2.bin
   ```
 - Plug in the device.
 - Connect to its Wi-Fi Access Point using the name and password shown on the screen.
@@ -24,7 +24,7 @@ The USB implementation is derived from [Espressif's TinyUSB mass-storage example
 
 The same FAT volume must never be modified by the USB host and ESP32 at the same time. The firmware therefore has two persistent storage modes:
 
-- **WebDAV mode**: the ESP32 mounts the volume, USB mass storage is disconnected, and Windows/Linux can read and write files over the network.
+- **Wi-Fi file-access mode (WebDAV)**: the ESP32 mounts the volume, USB mass storage is disconnected, and Windows/Linux can read and write files over the network.
 - **USB mode**: the USB host owns the volume, WebDAV file operations return HTTP 503, and a computer or Gotek sees a normal 512-byte-sector USB drive.
 
 Wi-Fi, the configuration page, status, and remote control remain available in both modes. Mode changes use a short restart, which gives the USB host a clean detach/attach sequence and prevents shared FAT state. No physical interaction is needed after the initial flash and Wi-Fi setup.
@@ -101,11 +101,11 @@ The generator uses only the Python standard library. Edit the 32-by-8-cell PNG t
 
 If station connection fails repeatedly, the device opens the setup AP while continuing to retry the saved station. The AP base name and password can be changed at build time under `idf.py menuconfig` in **USB Wi-Fi Drive**; the four-decimal suffix is appended automatically. Station credentials are stored in NVS, not in the source tree.
 
-The second physical button is RESET. In the landscape UI, short BOOT opens MENU and a one-second BOOT hold changes the drive state; MENU uses short presses to cycle and a hold to activate. In the legacy UI, short BOOT switches USB/WebDAV modes and holding BOOT for three seconds restarts into setup AP mode. All of these operations also have remote equivalents.
+The second physical button is RESET. In the landscape UI, short BOOT opens MENU and a one-second BOOT hold changes the drive state; MENU uses short presses to cycle and a hold to activate. In the legacy UI, short BOOT switches USB and Wi-Fi file-access modes and holding BOOT for three seconds restarts into setup AP mode. All of these operations also have remote equivalents.
 
 ## Windows Explorer
 
-In WebDAV mode, use one of these forms in Explorer's address bar or **Map network drive**:
+In Wi-Fi file-access mode, use one of these forms in Explorer's address bar or **Map network drive**:
 
 ```text
 http://192.168.1.50/
@@ -195,13 +195,13 @@ python tools/autonomous_cycle.py --url http://192.168.1.50 host-io
 
 Use `flush` instead of `mode wifi` when persistence must be checked while remaining attached to the USB host. `write-idle` requires at least one observed WRITE10 and never treats continuous READ10 activity as write activity. For consecutive workloads, `write-idle --after COUNT` waits until the WRITE10 counter exceeds the previous workload's count before evaluating idle.
 
-The re-plug request starts a dedicated FreeRTOS task so that the HTTP response can complete before USB changes state. After a 100 ms delay, `storage_replug()` pauses new queued writes and performs a forced drain, then calls TinyUSB `tud_disconnect()`, waits 1000 ms, and calls `tud_connect()`. `replug_pending` remains true during the entire drain/disconnect/reconnect operation, so a large queue can keep it true for much longer than one second. The HTTP 202 response means accepted, not completed; automation must wait for `replug_pending: false` and check queue errors. It does not unmount or format storage, restart the ESP32, reinstall the USB driver, or change the persistent USB/WebDAV mode. The response is `202 {"status":"replugging","disconnect_ms":1000}`. Requests made outside USB mode or without ready storage return HTTP 409; an overlapping restart, mode change, or re-plug also returns HTTP 409. A TinyUSB failure is recorded in the device log because the HTTP response has already been sent.
+The re-plug request starts a dedicated FreeRTOS task so that the HTTP response can complete before USB changes state. After a 100 ms delay, `storage_replug()` pauses new queued writes and performs a forced drain, then calls TinyUSB `tud_disconnect()`, waits 1000 ms, and calls `tud_connect()`. `replug_pending` remains true during the entire drain/disconnect/reconnect operation, so a large queue can keep it true for much longer than one second. The HTTP 202 response means accepted, not completed; automation must wait for `replug_pending: false` and check queue errors. It does not unmount or format storage, restart the ESP32, reinstall the USB driver, or change the persistent USB/Wi-Fi mode. The response is `202 {"status":"replugging","disconnect_ms":1000}`. Requests made outside USB mode or without ready storage return HTTP 409; an overlapping restart, mode change, or re-plug also returns HTTP 409. A TinyUSB failure is recorded in the device log because the HTTP response has already been sent.
 
 This was verified on the Waveshare board with its internal FAT16 volume attached to Windows. During two controlled requests, Windows observed the USB device disappear and return, `replug_pending` changed from `true` to `false`, and the network API remained available without a restart. The FAT volume then reappeared with the same drive letter and healthy status.
 
 ## Firmware OTA updates
 
-After the OTA-enabled partition table has been flashed through the bootloader once, subsequent application updates can be uploaded over Wi-Fi in network mode:
+After the OTA-enabled partition table has been flashed through the bootloader once, subsequent application updates can be uploaded in Wi-Fi file-access mode:
 
 ```bash
 curl --data-binary "@build/usb_wifi_drive.bin" "http://192.168.1.50/-update"
@@ -211,7 +211,7 @@ The request must use POST with a known Content-Length. Firmware streams directly
 
 The first wired flash installs `ota_data_initial.bin` along with the bootloader, partition table, and application. It leaves the storage partition unchanged. Later updates require no BOOT or RESET interaction. A newly booted application is marked valid only after storage initialization succeeds and either the station connects or the setup AP becomes available. Until that self-test passes, a reset or power loss makes the bootloader roll back to the previous working application. The ROM bootloader remains available for wired recovery.
 
-Firmware updates are accepted only in network mode so that OTA flash writes cannot interfere with an active Gotek or USB host. OTA, restart, mode-change, and re-plug operations reject overlapping requests.
+Firmware updates are accepted only in Wi-Fi file-access mode so that OTA flash writes cannot interfere with an active Gotek or USB host. OTA, restart, mode-change, and re-plug operations reject overlapping requests.
 
 ## Formatting
 
@@ -233,11 +233,13 @@ Firmware 0.3.2 passed the same AT32F435 self-copy with identical decoded data an
 
 Firmware 0.3.3 passed the AT32F435 workload on the 2 GB uSD card with all 560 sectors correct, the same reference DSK hash, and no RDATA underrun. The previous synchronous SD run failed 12 sectors and had WRITE10 callbacks up to 132917 us; queued SD writes reduced that callback maximum to 607 us. Slow card operations remained behind the queue: 1119 SD write batches totaled 19.641 seconds. The queue reached 3978 entries, drained fully, and reported no errors. A separate-file WebDAV stress test also verified 16777216 bytes on the card without differences.
 
-Firmware 1.0.1 expanded the queue to 8192 sectors and moved both queue data and metadata to PSRAM, preserving 103577 bytes of static DIRAM for network mode. Repeated OTA boot and a separate 2 MB WebDAV upload/readback passed. In the AT32F415 no-cache FlashFloppy workload, the queue reached 4776 entries with no full events, pre-drain read-lock maximum was 10 us, and FFLOG contained no RDATA underrun. A forced network transition flushed all 4776 sectors in 1486 batches with zero errors. The AT415 HFE still had sector errors, but the same AT415 FlashFloppy workload failed independently on JetFlash without RDATA underrun, isolating the remaining defect to the FlashFloppy/no-cache/HFE side rather than usb-wifi.
+Firmware 1.0.1 expanded the queue to 8192 sectors and moved both queue data and metadata to PSRAM, preserving 103577 bytes of static DIRAM for Wi-Fi file-access mode. Repeated OTA boot and a separate 2 MB WebDAV upload/readback passed. In the AT32F415 no-cache FlashFloppy workload, the queue reached 4776 entries with no full events, pre-drain read-lock maximum was 10 us, and FFLOG contained no RDATA underrun. A forced Wi-Fi transition flushed all 4776 sectors in 1486 batches with zero errors. The AT415 HFE still had sector errors, but the same AT415 FlashFloppy workload failed independently on JetFlash without RDATA underrun, isolating the remaining defect to the FlashFloppy/no-cache/HFE side rather than usb-wifi.
 
-Firmware 1.0.2 adds write-specific idle metrics and an explicit flush barrier. Eight internal-flash and five uSD network-USB-network cycles each waited for actual Gotek storage I/O, detected stable WRITE10 inactivity despite continuing READ10 traffic, drained pending sectors, and verified the same 4 MiB file after every cycle. The file SHA-256 remained `2f3cfd06871d69454e821a0411cef06cfdbf051b4a0de4fb108cb458a433a97a`; all queue error counters stayed zero. One deliberately early flush check detected new host writes arriving after the barrier, and the corrected write-idle-first sequence passed. A production-queue copy reached 4219 pending sectors and drained without errors after power-on enumeration succeeded. A temporary 512-sector build then exercised the same saturation/backpressure path with 13 full events, 3949 WRITE10 callbacks, and 4375 flushed sectors with zero queue errors. The final three sectors drained through the network barrier, the control-file hash remained unchanged, and production 1.0.2 was restored in network mode.
+Firmware 1.0.2 adds write-specific idle metrics and an explicit flush barrier. Eight internal-flash and five uSD Wi-Fi-USB-Wi-Fi cycles each waited for actual Gotek storage I/O, detected stable WRITE10 inactivity despite continuing READ10 traffic, drained pending sectors, and verified the same 4 MB file after every cycle. The file SHA-256 remained `2f3cfd06871d69454e821a0411cef06cfdbf051b4a0de4fb108cb458a433a97a`; all queue error counters stayed zero. One deliberately early flush check detected new host writes arriving after the barrier, and the corrected write-idle-first sequence passed. A production-queue copy reached 4219 pending sectors and drained without errors after power-on enumeration succeeded. A temporary 512-sector build then exercised the same saturation/backpressure path with 13 full events, 3949 WRITE10 callbacks, and 4375 flushed sectors with zero queue errors. The final three sectors drained through the Wi-Fi barrier, the control-file hash remained unchanged, and production 1.0.2 was restored in Wi-Fi file-access mode.
 
-Firmware 1.1 replaces the header's PLUG/EJCT text with state-colored USB-WIFI text and uses WIFI/USB naming for menu, POST, JSON, browser, and Python controls. The old `network` action returns HTTP 400, and the old browser shortcuts return HTTP 404. New `/-usb` and `/-wifi` browser actions completed a real Gotek USB/Wi-Fi cycle, after which the 4 MiB control file retained its expected SHA-256.
+Firmware 1.1 replaces the header's PLUG/EJCT text with state-colored USB-WIFI text and uses WIFI/USB naming for menu, POST, JSON, browser, and Python controls. The old `network` action returns HTTP 400, and the old browser shortcuts return HTTP 404. New `/-usb` and `/-wifi` browser actions completed a real Gotek USB/Wi-Fi cycle, after which the 4 MB control file retained its expected SHA-256.
+
+Firmware 1.2 replaces the withdrawn 1.1 release and aligns the active-mode terminology in this document. Storage and control behavior is otherwise unchanged. ESP-IDF build and merged-image generation passed for 1.2.
 
 ## Security and limitations
 
