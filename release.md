@@ -2,6 +2,10 @@
 
 Version 1.2 replaces the withdrawn 1.1 release and corrects the active-mode terminology in the README. Storage and control behavior is otherwise unchanged. This release improves Gotek write reliability and makes remote storage experiments deterministic, in addition to refining the display and control terminology.
 
+## Screenshots
+
+![Boot, main, menu, and help screens in physical device outlines](https://github.com/mike-shevchenko/usb-wifi/releases/download/1.2/release-screenshots.png)
+
 ## Core storage and reliability
 
 - Expanded the asynchronous USB write queue from 4096 to 8192 owned sectors, providing a 4 MB FIFO in PSRAM. Queue data and metadata are allocated from PSRAM only in USB mode, preserving Wi-Fi-mode internal RAM usage.

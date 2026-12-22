@@ -1,5 +1,7 @@
 # ESP32-S3 USB Wi-Fi Drive
 
+<img src="release-screenshots.png" alt="Boot, main, menu, and help screens in device outlines">
+
 Firmware for the Waveshare ESP32-S3-LCD-1.47 board. It presents an internal-flash or microSD FAT volume as a standard USB mass-storage device and provides WebDAV file access over Wi-Fi. It is intended for computers, Gotek floppy emulators, and remote file-update automation.
 
 The USB implementation is derived from [Espressif's TinyUSB mass-storage example](https://github.com/espressif/esp-idf/tree/v5.3/examples/peripherals/usb/device/tusb_msc). Board pins and display selection follow the [Waveshare board documentation](https://www.waveshare.com/wiki/ESP32-S3-LCD-1.47). The display is the onboard 172x320 ST7789 LCD.
